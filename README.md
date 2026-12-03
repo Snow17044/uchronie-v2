@@ -31,7 +31,7 @@ C'est un site statique, sans serveur ni base de données : il suffit de déposer
 - **Sauvegardes** : sauvegarde automatique, emplacements nommés, et export/import en fichier `.json`.
 - **Vraies IA gratuites** (bouton « Activer l'IA ») : avec une clé Groq, Mistral, Gemini ou OpenRouter (offres gratuites), les pays répondent vraiment, tes ordres écrits sont compris et chaque tour est raconté par l'IA. Si une IA est à sa limite, le jeu passe à la suivante. Les clés restent dans le navigateur du joueur : elles ne sont jamais dans le code du site.
 - **Conteur intégré** : sans clé, ou si aucune IA ne répond, chaque tour est quand même raconté et les pays répondent, sans rien payer.
-- **Strictement gratuit** : aucun compte, aucune clé, aucun service payant. Seules la carte, les polices et les bibliothèques sont chargées depuis des sites gratuits (jsDelivr, Google Fonts).
+- **Strictement gratuit** : aucun compte obligatoire, aucun service payant (les clés d'IA sont facultatives et viennent d'offres gratuites). Seules la carte, les polices et les bibliothèques sont chargées depuis des sites gratuits (jsDelivr, Google Fonts).
 
 ## Fichiers
 
