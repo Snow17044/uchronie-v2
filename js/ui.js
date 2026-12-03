@@ -3,6 +3,7 @@ import { chargerMonde, Carte, echelle } from "./carte.js";
 import { SCENARIOS } from "./donnees.js";
 import * as J from "./jeu.js";
 import * as Conteur from "./conteur.js";
+import * as IA from "./ia.js";
 
 const $ = (s) => document.querySelector(s);
 const CLE_SAUVEGARDES = "uchronie-v2-sauvegardes";
@@ -35,6 +36,9 @@ async function demarrer() {
   $("#b-continuer").hidden = !sauvegardes().auto;
   $("#b-continuer").onclick = () => charger(sauvegardes().auto);
   $("#b-charger").onclick = fenetreSauvegardes;
+  $("#b-ia").onclick = fenetreIA;
+  $("#b-ia-jeu").onclick = fenetreIA;
+  etiquetteIA();
   brancherJeu();
 }
 
@@ -321,8 +325,15 @@ async function envoyerMessage(id, msg) {
   bulles?.insertAdjacentHTML("beforeend", `<div class="bulle eux"><span class="attente"></span>…</div>`);
   if (bulles) bulles.scrollTop = bulles.scrollHeight;
   try {
-    await new Promise((ok) => setTimeout(ok, 500 + Math.random() * 700));
-    const r = Conteur.repondre(etat, id, msg);
+    let r = null;
+    if (IA.active()) {
+      try { r = await IA.repondre(etat, id, msg); }
+      catch (err) { avertirIA(err); }
+    }
+    if (!r) {
+      await new Promise((ok) => setTimeout(ok, 500 + Math.random() * 700));
+      r = Conteur.repondre(etat, id, msg);
+    }
     fil.push({ de: "eux", texte: r.reponse || "…" });
     if (Number.isFinite(r.relation)) J.changerRel(etat, etat.joueur, id, Math.max(-15, Math.min(15, r.relation)));
     if (r.accord?.type) appliquerAccord(id, r.accord);
@@ -337,6 +348,7 @@ async function envoyerMessage(id, msg) {
 
 function appliquerAccord(id, a) {
   const moi = etat.joueur, n = etat.nations[id];
+  (etat.accordsDuTour ||= {})[id] = etat.tour; // un seul accord par pays et par tour
   const effets = {};
   if (a.type === "alliance") effets.alliances = [{ a: moi, b: id }];
   else if (a.type === "paix") effets.paix = [{ a: moi, b: id }];
@@ -364,18 +376,33 @@ async function finDuTour() {
   const ordres = $("#ordres").value.trim();
   const mois = +$("#pas").value;
   try {
-    const messagesOrdres = ordres ? J.ordresLocaux(etat, ordres) : [];
+    let messagesOrdres = [];
+    if (ordres && IA.active()) {
+      b.innerHTML = `<span class="attente"></span>Tes ministres lisent tes ordres…`;
+      try {
+        const { actions: liste, commentaire } = await IA.comprendreOrdres(etat, geo, ordres);
+        messagesOrdres = J.ordresStructures(etat, liste);
+        if (commentaire) messagesOrdres.unshift(commentaire);
+      } catch (err) { avertirIA(err); messagesOrdres = J.ordresLocaux(etat, ordres); }
+    } else if (ordres) messagesOrdres = J.ordresLocaux(etat, ordres);
     const actions = [...etat.actionsDuTour];
     const moi = etat.nations[etat.joueur];
     const avant = { pib: moi.pib, stabilite: moi.stabilite };
+    b.innerHTML = `<span class="attente"></span>Le temps passe…`;
     const evts = J.avancer(etat, geo, mois);
     const d = $("#date");
     d.classList.remove("tourne"); void d.offsetWidth; d.classList.add("tourne");
-    const { titre, recit } = Conteur.chronique(etat, evts, actions, messagesOrdres, avant);
+    let { titre, recit } = Conteur.chronique(etat, evts, actions, messagesOrdres, avant);
+    let auteur = null;
+    if (IA.active() && etat.nations[etat.joueur]?.vivante) {
+      b.innerHTML = `<span class="attente"></span>Le chroniqueur écrit…`;
+      try { ({ titre, recit } = await IA.chronique(etat, evts, actions, ordres, recit)); auteur = IA.derniereIA(); }
+      catch (err) { avertirIA(err); }
+    }
     J.noter(etat, titre, recit, "recit", [etat.joueur]);
     if (ordres) $("#ordres").value = "";
     sauver("auto");
-    fenetreRecit(titre, recit, evts);
+    fenetreRecit(titre, recit, evts, ordres && IA.active() ? messagesOrdres : [], auteur);
   } finally {
     occupe = false;
     b.disabled = false;
@@ -390,9 +417,11 @@ function fermer() { $("#fond-modal").hidden = true; }
 $("#fond-modal").addEventListener("click", (e) => { if (e.target.id === "fond-modal" || e.target.closest("[data-fermer]")) fermer(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") fermer(); });
 
-function fenetreRecit(titre, recit, evts = []) {
+function fenetreRecit(titre, recit, evts = [], ordres = [], auteur = null) {
   ouvrir(`<h2>${echapper(titre)}</h2>
+    ${ordres.length ? `<h3>Tes ordres</h3><ul>${ordres.map((m) => `<li>${echapper(m)}</li>`).join("")}</ul>` : ""}
     <p class="recit">${echapper(recit)}</p>
+    ${auteur ? `<p class="petit">Récit écrit par l'IA ${echapper(auteur)}.</p>` : ""}
     ${evts.length ? `<h3>Dans le monde</h3><ul>${evts.slice(0, 12).map((e) => `<li><b>${echapper(e.titre)}</b> — ${echapper(e.texte)}</li>`).join("")}</ul>` : ""}
     <div class="pied"><button class="principal" data-fermer>Continuer</button></div>`);
 }
@@ -452,6 +481,51 @@ async function importer(e) {
   if (!f) return;
   try { fermer(); charger(JSON.parse(await f.text())); }
   catch { toast("Ce fichier n'est pas une sauvegarde d'Uchronie.", true); }
+}
+
+// ---------- intelligence artificielle ----------
+function etiquetteIA() {
+  const on = IA.active();
+  $("#b-ia").textContent = on ? "IA : activée" : "Activer l'IA";
+  $("#b-ia-jeu").textContent = on ? "IA" : "IA (off)";
+}
+
+let dernierAvertissement = 0;
+function avertirIA(err) {
+  if (Date.now() - dernierAvertissement < 60000) return; // pas plus d'un message par minute
+  dernierAvertissement = Date.now();
+  toast(`L'IA ne répond pas (${err.message}). Le conteur intégré prend le relais.`, true);
+}
+
+function fenetreIA() {
+  const c = IA.cles();
+  ouvrir(`<h2>Intelligence artificielle</h2>
+    <p>Avec une clé, les pays te répondent vraiment, tes ordres écrits sont compris et chaque tour est raconté par une IA. Ces offres sont gratuites. Si une IA est à sa limite du jour, le jeu passe à la suivante, puis au conteur intégré.</p>
+    <form id="f-ia">
+      ${IA.FOURNISSEURS.map((f) => `<div class="champ">
+        <label for="ia-${f.id}">${echapper(f.nom)} <small class="petit">— ${echapper(f.aide)} <a href="${f.lien}" target="_blank" rel="noopener">Obtenir une clé</a></small></label>
+        <div class="chat-ligne"><input type="password" id="ia-${f.id}" name="${f.id}" value="${echapper(c[f.id] || "")}" autocomplete="off" spellcheck="false" placeholder="Colle ta clé ici"><button type="button" data-tester="${f.id}">Tester</button></div>
+        <small class="petit" id="etat-${f.id}">${c[f.id] ? "Clé enregistrée." : ""}</small>
+      </div>`).join("")}
+      <p class="petit">Tes clés restent dans ce navigateur, sur ce PC : elles ne sont jamais mises dans le code du site. Pendant la partie, tes messages et la situation du jeu sont envoyés à l'IA choisie pour qu'elle réponde.</p>
+      <div class="pied"><button type="button" data-fermer>Fermer</button><button class="principal">Enregistrer</button></div>
+    </form>`);
+  $("#f-ia").onsubmit = (e) => {
+    e.preventDefault();
+    IA.enregistrerCles(Object.fromEntries(new FormData(e.target)));
+    etiquetteIA();
+    fermer();
+    toast(IA.active() ? "IA activée." : "IA désactivée : le conteur intégré reprend la main.");
+  };
+  $("#f-ia").onclick = async (e) => {
+    const b = e.target.closest("[data-tester]");
+    if (!b) return;
+    const id = b.dataset.tester, cle = $(`#ia-${id}`).value.trim(), etatCle = $(`#etat-${id}`);
+    if (!cle) { etatCle.textContent = "Colle d'abord une clé."; return; }
+    etatCle.textContent = "Test en cours…";
+    try { await IA.tester(id, cle); etatCle.textContent = "✓ La clé marche."; }
+    catch (err) { etatCle.textContent = `✗ ${err.name === "AbortError" ? "Pas de réponse." : err.message}`; }
+  };
 }
 
 function toast(msg, erreur = false) {

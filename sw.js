@@ -1,8 +1,8 @@
 // Garde le jeu en mémoire pour qu'il marche aussi sans Internet une fois installé.
-const VERSION = "uchronie-v2-2";
+const VERSION = "uchronie-v2-3";
 const FICHIERS = [
   "./", "index.html", "style.css", "manifest.webmanifest",
-  "js/ui.js", "js/jeu.js", "js/carte.js", "js/donnees.js", "js/conteur.js", "js/installer.js",
+  "js/ui.js", "js/jeu.js", "js/carte.js", "js/donnees.js", "js/conteur.js", "js/ia.js", "js/installer.js",
   "images/ecran-titre.png", "images/icone-192.png", "images/icone-512.png",
 ];
 const EXTERNES = ["cdn.jsdelivr.net", "fonts.googleapis.com", "fonts.gstatic.com"];

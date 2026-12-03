@@ -214,3 +214,7 @@ h3 { font-size: 1rem; margin: 1.2rem 0 .5rem; }
   .menu { right: 12px; }
   .bandeau { left: 50%; }
 }
+
+/* liens dans les fenêtres (thème sombre) */
+.modal a { color: var(--marine-2); }
+.modal .champ label small { font-weight: 400; }

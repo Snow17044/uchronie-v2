@@ -607,3 +607,27 @@ export function ordresLocaux(etat, texte) {
   if (!res.length) res.push("Tes conseillers prennent note de tes intentions, mais ne savent pas quoi faire. Essaie des ordres comme : recruter, investir, recherche, réformes, guerre à…, paix avec…, alliance avec…, commerce avec…, sanctions contre…, aide à….");
   return res;
 }
+
+// Ordres déjà compris par l'IA : [{type, pays}]. Les règles du jeu décident toujours du résultat.
+const INTERIEURES = ["recruter", "investir", "rechercher", "stabiliser", "demobiliser"];
+export function ordresStructures(etat, liste) {
+  const res = [];
+  const moi = etat.joueur;
+  const sauf = etat.actionsRestantes;
+  etat.actionsRestantes = 99; // les ordres écrits ne consomment pas d'actions
+  for (const { type, pays } of liste) {
+    let r = null;
+    if (INTERIEURES.includes(type)) r = agirInterieur(etat, type);
+    else {
+      const cible = trouverNation(etat, pays);
+      if (!cible || cible === moi || !etat.nations[cible]?.vivante) { res.push(`Ordre « ${type} » ignoré : pays « ${pays} » introuvable.`); continue; }
+      if (type === "guerre" && enGuerre(etat, moi, cible)) continue;
+      if (type === "paix" && !enGuerre(etat, moi, cible)) continue;
+      r = proposer(etat, type, cible);
+      if (r?.msg) noter(etat, r.msg, "", "moi", [moi, cible]);
+    }
+    if (r?.msg) res.push(r.msg);
+  }
+  etat.actionsRestantes = sauf;
+  return res;
+}
