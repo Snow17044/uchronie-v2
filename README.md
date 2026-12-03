@@ -12,6 +12,10 @@ python -m http.server 8765
 
 Puis ouvre http://127.0.0.1:8765/
 
+## Installer sur un PC
+
+Ouvre https://snow17044.github.io/uchronie-v2/ dans Chrome ou Edge, puis clique sur « Installer le jeu sur ce PC » sur l'accueil (ou sur l'icône d'installation dans la barre d'adresse). Le jeu s'ouvre alors dans sa propre fenêtre, avec une icône dans le menu Démarrer, et marche aussi sans Internet après une première partie.
+
 ## Mettre en ligne gratuitement
 
 C'est un site statique, sans serveur ni base de données : il suffit de déposer le dossier sur Vercel, Netlify ou GitHub Pages.
