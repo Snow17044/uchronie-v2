@@ -1,0 +1,466 @@
+// Interface : accueil, choix du pays, panneau, tours, sauvegardes.
+import { chargerMonde, Carte, echelle } from "./carte.js";
+import { SCENARIOS } from "./donnees.js";
+import * as J from "./jeu.js";
+import * as Conteur from "./conteur.js";
+
+const $ = (s) => document.querySelector(s);
+const CLE_SAUVEGARDES = "uchronie-v2-sauvegardes";
+const echapper = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const nombre = (x, d = 0) => Number(x).toLocaleString("fr-FR", { maximumFractionDigits: d });
+
+let geo = null, carte = null, etat = null;
+let mode = "politique", onglet = "nation", selection = null, choixPays = false, occupe = false;
+
+// ---------- démarrage ----------
+async function demarrer() {
+  try {
+    geo = await chargerMonde();
+  } catch (e) {
+    $("#chargement").textContent = "Impossible de charger la carte. Vérifie ta connexion internet puis recharge la page.";
+    return;
+  }
+  $("#chargement").hidden = true;
+  $("#accueil-contenu").hidden = false;
+  carte = new Carte($("#carte"), geo, { clic: cliquer, survol: survoler });
+  const apercu = J.nouvellePartie(geo, "2025");
+  carte.dessiner(apercu, (i) => apercu.nations[apercu.provinces[i].owner]?.couleur || "#3a4652", null);
+  $("#scenarios").innerHTML = SCENARIOS.map((s) =>
+    `<button class="scenario" data-id="${s.id}" style="--c:${s.fusions?.[0]?.couleur || "var(--sable)"}"><strong>${echapper(s.titre)}</strong><span>${echapper(s.texte)}</span></button>`).join("");
+  $("#scenarios").addEventListener("click", (e) => {
+    const b = e.target.closest(".scenario");
+    if (b) lancer(J.nouvellePartie(geo, b.dataset.id));
+  });
+  $("#b-jouer").onclick = () => lancer(J.nouvellePartie(geo, "2025"));
+  $("#b-continuer").hidden = !sauvegardes().auto;
+  $("#b-continuer").onclick = () => charger(sauvegardes().auto);
+  $("#b-charger").onclick = fenetreSauvegardes;
+  brancherJeu();
+}
+
+function lancer(e) {
+  etat = e;
+  $("#accueil").hidden = true;
+  $("#hud").hidden = false;
+  selection = null;
+  choixPays = !etat.joueur;
+  if (choixPays) {
+    $("#bandeau").hidden = false;
+    $("#bandeau").textContent = "Clique sur le pays que tu veux diriger";
+    onglet = "fiche";
+  } else {
+    $("#bandeau").hidden = true;
+    onglet = "nation";
+    carte.centrerSur(coeur(etat.joueur));
+  }
+  rafraichir();
+}
+
+function choisirPays(id) {
+  etat.joueur = id;
+  choixPays = false;
+  $("#bandeau").hidden = true;
+  J.noter(etat, `Tu prends la tête de ${etat.nations[id].nom}`, "Le destin du pays est entre tes mains.", "moi", [id]);
+  onglet = "nation";
+  carte.centrerSur(coeur(id));
+  sauver("auto");
+  rafraichir();
+}
+
+// ---------- carte ----------
+// Territoires principaux d'un pays (sans les petites îles lointaines) pour cadrer la carte.
+function coeur(id) {
+  const prov = J.provincesDe(etat, id).sort((a, b) => geo[b.i].km2 - geo[a.i].km2);
+  if (!prov.length) return [];
+  const [x0, y0] = carte.centres[prov[0].i];
+  return prov.filter((p, k) => k === 0 || (geo[p.i].km2 > geo[prov[0].i].km2 * 0.05 && Math.hypot(carte.centres[p.i][0] - x0, carte.centres[p.i][1] - y0) < 250)).map((p) => p.i);
+}
+function cliquer(i) {
+  if (!etat) return;
+  if (i == null || !etat.provinces[i].owner) { selection = null; rafraichir(); return; }
+  selection = i;
+  onglet = "fiche";
+  rafraichir();
+}
+
+function survoler(i, evt) {
+  const bulle = $("#infobulle");
+  if (i == null || !etat) { bulle.hidden = true; return; }
+  const p = etat.provinces[i];
+  const n = p.owner && etat.nations[p.owner];
+  if (!n) { bulle.innerHTML = `<b>${echapper(p.nom)}</b><br>Terre sans maître`; }
+  else {
+    let t = `<b>${echapper(n.nom)}</b>${p.nom !== n.nom ? ` — ${echapper(p.nom)}` : ""}`;
+    if (etat.joueur && n.id !== etat.joueur) {
+      const r = J.rel(etat, etat.joueur, n.id);
+      t += `<br>Relations : ${r > 0 ? "+" : ""}${r}${J.enGuerre(etat, etat.joueur, n.id) ? " · EN GUERRE" : J.sontAllies(etat, etat.joueur, n.id) ? " · allié" : ""}`;
+    }
+    if (p.occ) t += `<br>Occupé à ${p.occ.niveau} % par ${echapper(etat.nations[p.occ.par]?.nom)}`;
+    bulle.innerHTML = t;
+  }
+  bulle.hidden = false;
+  bulle.style.left = Math.min(evt.clientX + 14, innerWidth - 270) + "px";
+  bulle.style.top = evt.clientY + 14 + "px";
+}
+
+function couleurs() {
+  const moi = etat.joueur;
+  return (i) => {
+    const p = etat.provinces[i];
+    if (!p.owner) return "#3a4652";
+    const n = etat.nations[p.owner];
+    if (mode === "politique") return n.couleur;
+    if (mode === "relations") {
+      if (!moi) return n.couleur;
+      if (p.owner === moi) return "#c08a4a";
+      if (J.enGuerre(etat, moi, p.owner)) return "#7a2630";
+      if (J.sontAllies(etat, moi, p.owner)) return "#4f73a3";
+      return echelle.relation(J.rel(etat, moi, p.owner));
+    }
+    if (mode === "richesse") return echelle.richesse(Math.max(1, n.pib / Math.max(n.pop, 0.01)));
+    if (mode === "armee") return echelle.armee(n.armee);
+    return n.couleur;
+  };
+}
+
+const LEGENDES = {
+  politique: "",
+  relations: [["#c08a4a", "Ton pays"], ["#4f73a3", "Alliés"], ["#5f9068", "Amis"], ["#566270", "Neutres"], ["#a04a42", "Hostiles"], ["#7a2630", "En guerre"]].map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join(""),
+  richesse: `<span><i style="background:${echelle.richesse(1)}"></i>Pauvre</span><span><i style="background:${echelle.richesse(10)}"></i>Moyen</span><span><i style="background:${echelle.richesse(100)}"></i>Riche par habitant</span>`,
+  armee: `<span><i style="background:${echelle.armee(10)}"></i>Petite armée</span><span><i style="background:${echelle.armee(300)}"></i>Moyenne</span><span><i style="background:${echelle.armee(2000)}"></i>Immense</span>`,
+};
+
+// ---------- panneau ----------
+function rafraichir() {
+  if (!etat) return;
+  carte.dessiner(etat, couleurs(), selection);
+  $("#legende").innerHTML = LEGENDES[mode];
+  document.querySelectorAll("#onglets button").forEach((b) => b.classList.toggle("actif", b.dataset.onglet === onglet));
+  document.querySelectorAll("#modes button").forEach((b) => b.classList.toggle("actif", b.dataset.mode === mode));
+  $("#date").textContent = J.dateTexte(etat);
+  $("#num-tour").textContent = `Tour ${etat.tour}`;
+  $(".tour").hidden = choixPays;
+  $("#onglets").hidden = choixPays;
+  const moi = etat.joueur && etat.nations[etat.joueur];
+  if (moi) {
+    $("#pastille").style.background = moi.couleur;
+    $("#mon-nom").textContent = moi.nom;
+    const c = (nom, val, neg) => `<div class="${neg ? "neg" : ""}"><dt>${nom}</dt><dd>${val}</dd></div>`;
+    $("#chiffres").innerHTML = c("Trésor", `${nombre(moi.tresor, 1)} Md$`, moi.tresor < 0) + c("PIB", `${nombre(moi.pib)} Md$`)
+      + c("Soldats", `${nombre(moi.armee)} k`) + c("Stabilité", Math.round(moi.stabilite), moi.stabilite < 35) + c("Technologie", Math.round(moi.tech));
+  } else {
+    $("#mon-nom").textContent = "Choisis ton pays";
+    $("#chiffres").innerHTML = "";
+  }
+  const c = $("#contenu-onglet");
+  if (choixPays) c.innerHTML = selection == null ? aideChoix() : fiche(etat.provinces[selection].owner, true);
+  else if (onglet === "nation") c.innerHTML = moi?.vivante ? ongletNation(moi) : finDePartie();
+  else if (onglet === "fiche") c.innerHTML = selection == null ? `<p class="petit">Clique sur un pays de la carte pour voir sa fiche, discuter avec lui ou l'attaquer.</p>` : fiche(etat.provinces[selection].owner, false);
+  else c.innerHTML = journal();
+  const bulles = c.querySelector(".bulles");
+  if (bulles) bulles.scrollTop = bulles.scrollHeight;
+}
+
+function aideChoix() {
+  const gros = Object.values(etat.nations).filter((n) => n.vivante).sort((a, b) => b.pib - a.pib).slice(0, 12);
+  return `<h2>Quel pays diriges-tu ?</h2>
+    <p class="petit">Clique n'importe quel pays sur la carte, même le plus petit. Un petit pays est plus difficile… et plus amusant.</p>
+    <h3>Grandes puissances</h3>
+    <ul class="liste">${gros.map((n) => ligneNation(n)).join("")}</ul>`;
+}
+
+function ligneNation(n, extra = "") {
+  return `<li data-voir="${echapper(n.id)}"><span class="pastille" style="background:${n.couleur}"></span>${echapper(n.nom)} ${extra}</li>`;
+}
+
+function stat(nom, valeur, jauge) {
+  return `<div class="stat"><small>${nom}</small><b>${valeur}</b>${jauge != null ? `<div class="jauge"><div style="width:${Math.max(0, Math.min(100, jauge))}%"></div></div>` : ""}</div>`;
+}
+
+function blocStats(n) {
+  return `<div class="stats">
+    ${stat("Population", `${nombre(n.pop, n.pop < 10 ? 1 : 0)} M`)}
+    ${stat("PIB", `${nombre(n.pib)} Md$`)}
+    ${stat("Trésor", `${nombre(n.tresor, 1)} Md$`)}
+    ${stat("Armée", `${nombre(n.armee)} 000`)}
+    ${stat("Stabilité", Math.round(n.stabilite), n.stabilite)}
+    ${stat("Technologie", Math.round(n.tech), n.tech)}
+  </div>`;
+}
+
+function ongletNation(n) {
+  const actions = Object.entries(J.ACTIONS_INTERIEURES).map(([k, a]) => {
+    const c = a.cout(n);
+    return `<button data-agir="${k}" ${etat.actionsRestantes <= 0 || c > n.tresor ? "disabled" : ""}><span>${a.nom}</span><small>${a.aide}, ${c} Md$</small></button>`;
+  }).join("");
+  const al = J.allies(etat, n.id).map((id) => etat.nations[id]);
+  const en = J.ennemis(etat, n.id).map((id) => etat.nations[id]);
+  const occ = etat.provinces.filter((p) => p.owner === n.id && p.occ);
+  const prov = J.provincesDe(etat, n.id);
+  return `<div class="entete"><span class="pastille" style="background:${n.couleur}"></span><h2>${echapper(n.nom)}</h2></div>
+    ${blocStats(n)}
+    <h3>Gouverner</h3>
+    <p class="restantes"><b>${etat.actionsRestantes}</b> action${etat.actionsRestantes > 1 ? "s" : ""} restante${etat.actionsRestantes > 1 ? "s" : ""} ce tour</p>
+    <div class="actions">${actions}</div>
+    ${en.length ? `<h3>En guerre contre</h3><ul class="liste">${en.map((x) => ligneNation(x, `<span class="tag guerre">guerre</span>`)).join("")}</ul>` : ""}
+    ${occ.length ? `<h3>Territoires occupés par l'ennemi</h3><ul class="liste">${occ.map((p) => `<li data-province="${p.i}">${echapper(p.nom)} <span class="tag guerre">${p.occ.niveau} % ${echapper(etat.nations[p.occ.par]?.nom)}</span></li>`).join("")}</ul>` : ""}
+    <h3>Alliés</h3>
+    ${al.length ? `<ul class="liste">${al.map((x) => ligneNation(x, `<span class="tag allie">allié</span>`)).join("")}</ul>` : `<p class="petit">Aucun allié. Clique sur un pays pour lui proposer une alliance.</p>`}
+    <h3>Territoires (${prov.length})</h3>
+    <ul class="liste">${prov.map((p) => `<li data-province="${p.i}">${echapper(p.nom)}${p.origine && J.nomFr(p.origine) !== n.nom && p.nom !== n.nom ? ` <span class="tag">conquis</span>` : ""}</li>`).join("")}</ul>`;
+}
+
+function fiche(id, pourChoisir) {
+  const n = etat.nations[id];
+  if (!n) return "";
+  const p = etat.provinces[selection];
+  const moi = etat.joueur;
+  const regime = [];
+  if (moi && id !== moi) {
+    const r = J.rel(etat, moi, id);
+    regime.push(`Relations : <b>${r > 0 ? "+" : ""}${r}</b>`);
+  }
+  let html = `<div class="entete"><span class="pastille" style="background:${n.couleur}"></span><h2>${echapper(n.nom)}</h2></div>
+    ${p && p.nom !== n.nom ? `<p class="sous">Province : ${echapper(p.nom)}${p.occ ? ` · occupée à ${p.occ.niveau} % par ${echapper(etat.nations[p.occ.par]?.nom)}` : ""}</p>` : ""}
+    ${regime.length ? `<p class="sous">${regime.join(" · ")}</p>` : ""}
+    ${blocStats(n)}`;
+  if (pourChoisir) return html + `<button class="principal" data-choisir="${echapper(id)}" style="width:100%">Diriger ${echapper(n.nom)}</button>`;
+  if (id === moi) {
+    if (p?.occ && J.enGuerre(etat, moi, p.occ.par)) html += `<button class="principal" data-attaquer="${p.i}" ${etat.actionsRestantes <= 0 ? "disabled" : ""} style="width:100%">Contre-attaquer en ${echapper(p.nom)}</button>`;
+    return html + `<p class="petit">C'est ton pays. Gère-le dans l'onglet « Mon pays ».</p>`;
+  }
+  const guerre = J.enGuerre(etat, moi, id), allie = J.sontAllies(etat, moi, id);
+  const desactive = etat.actionsRestantes <= 0 ? "disabled" : "";
+  const enGuerreTags = J.ennemis(etat, id).map((e) => etat.nations[e].nom);
+  if (guerre || allie || enGuerreTags.length) html += `<p>${guerre ? `<span class="tag guerre">en guerre contre toi</span> ` : ""}${allie ? `<span class="tag allie">ton allié</span> ` : ""}${enGuerreTags.length ? `<span class="petit">En guerre contre : ${enGuerreTags.map(echapper).join(", ")}</span>` : ""}</p>`;
+  html += `<h3>Diplomatie</h3><p class="restantes"><b>${etat.actionsRestantes}</b> action${etat.actionsRestantes > 1 ? "s" : ""} restante${etat.actionsRestantes > 1 ? "s" : ""} ce tour</p><div class="actions">`;
+  if (guerre) {
+    const terre = J.estFrontiere(etat, geo, p.i, moi);
+    html += `<button data-attaquer="${p.i}" class="guerre" ${desactive}><span>Attaquer ${echapper(p.nom)}</span><small>${terre ? "par la frontière" : "débarquement (plus risqué)"}</small></button>
+      <button data-proposer="paix" ${desactive}><span>Proposer la paix</span><small>chance ≈ ${Math.round(J.chancePaix(etat, moi, id) * 100)} %</small></button>`;
+  } else {
+    html += allie
+      ? `<button data-proposer="rompre" ${desactive}><span>Rompre l'alliance</span><small>relations −25</small></button>`
+      : `<button data-proposer="alliance" ${desactive}><span>Proposer une alliance</span><small>défense mutuelle</small></button>`;
+    html += `<button data-proposer="commerce" ${desactive}><span>Accord commercial</span><small>+PIB pour les deux</small></button>
+      <button data-proposer="aide" ${desactive}><span>Envoyer une aide</span><small>10 % de ton trésor</small></button>
+      <button data-proposer="sanctions" ${desactive}><span>Sanctions</span><small>affaiblit son économie</small></button>
+      <button data-proposer="guerre" class="guerre" ${desactive}><span>Déclarer la guerre</span><small>ses alliés peuvent réagir</small></button>`;
+  }
+  html += `</div>`;
+  // Discussion
+  const fil = etat.discussions[id] || [];
+  html += `<h3>Discuter avec ${echapper(n.nom)} </h3>
+    <div class="chat">
+      <div class="bulles">${fil.map((m) => `<div class="bulle ${m.de === "moi" ? "moi" : "eux"}">${echapper(m.texte)}</div>`).join("") || `<p class="petit">Négocie un traité, menace, demande une province, propose un échange…</p>`}</div>
+      <form class="chat-ligne" data-chat="${echapper(id)}"><input type="text" name="m" placeholder="Propose la paix, une alliance, du commerce…" autocomplete="off"><button>Envoyer</button></form>
+    </div>`;
+  return html;
+}
+
+function journal() {
+  if (!etat.journal.length) return `<p class="petit">Rien encore.</p>`;
+  return `<ul class="journal">${etat.journal.slice(0, 150).map((j) =>
+    `<li class="${j.type}"><small>${echapper(j.date)}</small><strong>${echapper(j.titre)}</strong>${j.texte ? `<p>${echapper(j.texte)}</p>` : ""}</li>`).join("")}</ul>`;
+}
+
+function finDePartie() {
+  return `<h2>Ton pays a disparu</h2><p>Les livres d'histoire se souviendront de toi. Tu peux continuer en choisissant un autre pays.</p>
+    <button class="principal" id="b-autre-pays">Choisir un autre pays</button>`;
+}
+
+// ---------- événements de l'interface ----------
+function brancherJeu() {
+  $("#onglets").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { onglet = b.dataset.onglet; rafraichir(); } });
+  $("#modes").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { mode = b.dataset.mode; rafraichir(); } });
+  $("#b-tour").onclick = finDuTour;
+  $("#b-sauver").onclick = () => fenetreSauvegardes(true);
+  $("#b-menu").onclick = () => { sauver("auto"); location.reload(); };
+  $("#fichier").onchange = importer;
+  $("#contenu-onglet").addEventListener("click", (e) => {
+    const t = e.target.closest("[data-agir],[data-proposer],[data-attaquer],[data-choisir],[data-voir],[data-province],#b-autre-pays");
+    if (!t) return;
+    if (t.id === "b-autre-pays") { etat.joueur = null; lancer(etat); return; }
+    if (t.dataset.choisir) return choisirPays(t.dataset.choisir);
+    if (t.dataset.voir) {
+      const pr = J.provincesDe(etat, t.dataset.voir).sort((a, b) => geo[b.i].km2 - geo[a.i].km2)[0];
+      if (pr) { selection = pr.i; onglet = "fiche"; carte.centrerSur(coeur(t.dataset.voir)); rafraichir(); }
+      return;
+    }
+    if (t.dataset.province) { selection = +t.dataset.province; onglet = "fiche"; carte.centrerSur([selection]); rafraichir(); return; }
+    let r;
+    if (t.dataset.agir) r = J.agirInterieur(etat, t.dataset.agir);
+    else if (t.dataset.proposer) {
+      const cible = etat.provinces[selection].owner;
+      if (t.dataset.proposer === "guerre" && !confirm(`Déclarer la guerre à ${etat.nations[cible].nom} ?`)) return;
+      r = J.proposer(etat, t.dataset.proposer, cible);
+      if (r.ok || t.dataset.proposer !== "sanctions") J.noter(etat, r.msg, "", "moi", [etat.joueur, cible]);
+    } else if (t.dataset.attaquer) {
+      r = J.attaquer(etat, geo, etat.joueur, +t.dataset.attaquer, true);
+      J.noter(etat, r.ok ? "Victoire" : "Revers militaire", r.msg, "guerre", [etat.joueur]);
+    }
+    if (r) toast(r.msg, !r.ok);
+    rafraichir();
+  });
+  $("#contenu-onglet").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target.closest("[data-chat]");
+    if (!f) return;
+    const msg = f.m.value.trim();
+    if (!msg || occupe) return;
+    await envoyerMessage(f.dataset.chat, msg);
+  });
+}
+
+async function envoyerMessage(id, msg) {
+  const fil = (etat.discussions[id] ||= []);
+  fil.push({ de: "moi", texte: msg });
+  occupe = true;
+  rafraichir();
+  const bulles = $(".bulles");
+  bulles?.insertAdjacentHTML("beforeend", `<div class="bulle eux"><span class="attente"></span>…</div>`);
+  if (bulles) bulles.scrollTop = bulles.scrollHeight;
+  try {
+    await new Promise((ok) => setTimeout(ok, 500 + Math.random() * 700));
+    const r = Conteur.repondre(etat, id, msg);
+    fil.push({ de: "eux", texte: r.reponse || "…" });
+    if (Number.isFinite(r.relation)) J.changerRel(etat, etat.joueur, id, Math.max(-15, Math.min(15, r.relation)));
+    if (r.accord?.type) appliquerAccord(id, r.accord);
+    if (fil.length > 40) fil.splice(0, fil.length - 40);
+  } catch (err) {
+    fil.pop();
+    toast("Pas de réponse : " + err.message, true);
+  }
+  occupe = false;
+  rafraichir();
+}
+
+function appliquerAccord(id, a) {
+  const moi = etat.joueur, n = etat.nations[id];
+  const effets = {};
+  if (a.type === "alliance") effets.alliances = [{ a: moi, b: id }];
+  else if (a.type === "paix") effets.paix = [{ a: moi, b: id }];
+  else if (a.type === "guerre") effets.guerres = [{ agresseur: id, cible: moi, raison: a.detail }];
+  else if (a.type === "cession" && a.province && a.vers) effets.cessions = [{ province: a.province, vers: a.vers }];
+  else if (a.type === "aide" && a.montant) {
+    const m = Math.max(0, Math.min(Number(a.montant) || 0, Math.max(n.tresor, 0) * 0.5));
+    n.tresor -= m; etat.nations[moi].tresor += m;
+    toast(`${n.nom} vous verse ${nombre(m, 1)} Md$.`);
+  } else if (a.type === "commerce") {
+    for (const x of [moi, id]) for (const p of J.provincesDe(etat, x)) p.pib *= 1.006;
+  }
+  J.appliquerEffets(etat, effets);
+  J.noter(etat, `Accord avec ${n.nom} : ${a.type}`, a.detail || "", "diplo", [moi, id]);
+  toast(`Accord conclu avec ${n.nom} (${a.type}).`);
+}
+
+// ---------- fin du tour ----------
+async function finDuTour() {
+  if (occupe || !etat.joueur) return;
+  occupe = true;
+  const b = $("#b-tour");
+  b.disabled = true;
+  b.innerHTML = `<span class="attente"></span>Le temps passe…`;
+  const ordres = $("#ordres").value.trim();
+  const mois = +$("#pas").value;
+  try {
+    const messagesOrdres = ordres ? J.ordresLocaux(etat, ordres) : [];
+    const actions = [...etat.actionsDuTour];
+    const moi = etat.nations[etat.joueur];
+    const avant = { pib: moi.pib, stabilite: moi.stabilite };
+    const evts = J.avancer(etat, geo, mois);
+    const d = $("#date");
+    d.classList.remove("tourne"); void d.offsetWidth; d.classList.add("tourne");
+    const { titre, recit } = Conteur.chronique(etat, evts, actions, messagesOrdres, avant);
+    J.noter(etat, titre, recit, "recit", [etat.joueur]);
+    if (ordres) $("#ordres").value = "";
+    sauver("auto");
+    fenetreRecit(titre, recit, evts);
+  } finally {
+    occupe = false;
+    b.disabled = false;
+    b.textContent = "Fin du tour";
+    rafraichir();
+  }
+}
+
+// ---------- fenêtres ----------
+function ouvrir(html) { $("#modal").innerHTML = html; $("#fond-modal").hidden = false; }
+function fermer() { $("#fond-modal").hidden = true; }
+$("#fond-modal").addEventListener("click", (e) => { if (e.target.id === "fond-modal" || e.target.closest("[data-fermer]")) fermer(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") fermer(); });
+
+function fenetreRecit(titre, recit, evts = []) {
+  ouvrir(`<h2>${echapper(titre)}</h2>
+    <p class="recit">${echapper(recit)}</p>
+    ${evts.length ? `<h3>Dans le monde</h3><ul>${evts.slice(0, 12).map((e) => `<li><b>${echapper(e.titre)}</b> — ${echapper(e.texte)}</li>`).join("")}</ul>` : ""}
+    <div class="pied"><button class="principal" data-fermer>Continuer</button></div>`);
+}
+
+// ---------- sauvegardes ----------
+function sauvegardes() { try { return JSON.parse(localStorage.getItem(CLE_SAUVEGARDES) || "{}"); } catch { return {}; } }
+function sauver(nom) {
+  if (!etat) return;
+  const s = sauvegardes();
+  s[nom] = { ...etat, _quand: new Date().toISOString() };
+  try { localStorage.setItem(CLE_SAUVEGARDES, JSON.stringify(s)); }
+  catch { toast("Mémoire du navigateur pleine : supprime une ancienne sauvegarde.", true); }
+}
+function charger(e) {
+  if (!e || e.version !== 2 || !Array.isArray(e.provinces) || e.provinces.length !== geo.length) return toast("Sauvegarde incompatible.", true);
+  delete e._quand;
+  for (const id of ["FED_EUROPE", "URSS", "GRANDE_COLOMBIE", "MAGHREB"]) if (e.nations[id]) e.nations[id].couleurFixe = true;
+  J.colorierAtlas(e, geo);
+  lancer(e);
+}
+
+function fenetreSauvegardes(enJeu = false) {
+  const s = sauvegardes();
+  const lignes = Object.entries(s).sort((a, b) => (b[1]._quand || "").localeCompare(a[1]._quand || "")).map(([nom, e]) =>
+    `<li><span><b>${nom === "auto" ? "Sauvegarde automatique" : echapper(nom)}</b><br><small>${echapper(e.nations?.[e.joueur]?.nom || "pays non choisi")} · ${echapper(J.dateTexte(e))}</small></span>
+      <button data-charger="${echapper(nom)}">Charger</button>${nom !== "auto" ? `<button class="danger" data-suppr="${echapper(nom)}">✕</button>` : ""}</li>`).join("");
+  ouvrir(`<h2>Sauvegardes</h2>
+    ${enJeu === true ? `<div class="champ"><label for="s-nom">Nouvelle sauvegarde</label><div class="chat-ligne"><input type="text" id="s-nom" value="${echapper((etat.nations[etat.joueur]?.nom || "Partie") + " " + J.dateTexte(etat))}"><button class="principal" id="s-ok">Sauver</button></div></div>` : ""}
+    ${lignes ? `<ul class="sauvegardes">${lignes}</ul>` : `<p class="petit">Aucune sauvegarde dans ce navigateur.</p>`}
+    <div class="pied">
+      ${enJeu === true ? `<button id="s-export">Télécharger la partie (.json)</button>` : ""}
+      <button id="s-import">Ouvrir un fichier…</button>
+      <button data-fermer>Fermer</button>
+    </div>`);
+  $("#modal").onclick = (e) => {
+    const c = e.target.closest("[data-charger]"), d = e.target.closest("[data-suppr]");
+    if (c) { fermer(); charger(structuredClone(sauvegardes()[c.dataset.charger])); }
+    if (d && confirm("Supprimer cette sauvegarde ?")) { const s2 = sauvegardes(); delete s2[d.dataset.suppr]; localStorage.setItem(CLE_SAUVEGARDES, JSON.stringify(s2)); fenetreSauvegardes(enJeu); }
+  };
+  const ok = $("#s-ok");
+  if (ok) ok.onclick = () => { const nom = $("#s-nom").value.trim() || "Partie"; sauver(nom); toast("Partie sauvegardée."); fenetreSauvegardes(true); };
+  const ex = $("#s-export");
+  if (ex) ex.onclick = () => {
+    const blob = new Blob([JSON.stringify(etat)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `uchronie-${(etat.nations[etat.joueur]?.nom || "partie").replace(/\W+/g, "-")}-${etat.annee}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  $("#s-import").onclick = () => $("#fichier").click();
+}
+
+async function importer(e) {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  try { fermer(); charger(JSON.parse(await f.text())); }
+  catch { toast("Ce fichier n'est pas une sauvegarde d'Uchronie.", true); }
+}
+
+function toast(msg, erreur = false) {
+  const t = document.createElement("div");
+  t.className = "toast" + (erreur ? " erreur" : "");
+  t.textContent = msg;
+  $("#toasts").append(t);
+  setTimeout(() => t.remove(), 4200);
+}
+
+addEventListener("beforeunload", () => { if (etat?.joueur) sauver("auto"); });
+demarrer();

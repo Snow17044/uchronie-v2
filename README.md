@@ -1,0 +1,38 @@
+# Uchronie — version 2
+
+Jeu gratuit de stratégie et d'histoire alternative, dans le navigateur. Tu diriges un pays sur la vraie carte du monde, puis tu le gouvernes, fais la guerre ou la paix et réécris l'Histoire.
+
+## Jouer en local
+
+Il faut un petit serveur, car les modules JavaScript ne marchent pas en ouvrant le fichier directement :
+
+```powershell
+python -m http.server 8765
+```
+
+Puis ouvre http://127.0.0.1:8765/
+
+## Mettre en ligne gratuitement
+
+C'est un site statique, sans serveur ni base de données : il suffit de déposer le dossier sur Vercel, Netlify ou GitHub Pages.
+
+## Ce qu'il y a dedans
+
+- **Carte** : tous les pays du monde, avec le zoom, quatre vues (pays, relations, richesse, armées) et l'occupation hachurée en temps de guerre.
+- **Scénarios** : le monde de 2025, la Fédération européenne, l'URSS qui n'est jamais tombée, la Grande Colombie et le Maghreb uni.
+- **Gouverner** : 3 actions par tour (recruter, investir, faire de la recherche, stabiliser, démobiliser), plus des ordres écrits librement.
+- **Diplomatie** : alliances, accords commerciaux, aide, sanctions, paix, déclarations de guerre, et discussion par messages avec chaque pays.
+- **Guerre** : l'occupation progresse province par province ; à la paix, les territoires occupés à 60 % ou plus sont cédés. Les alliés entrent en guerre, il y a des contre-attaques et des débarquements.
+- **Monde vivant** : les pays dirigés par l'ordinateur font la guerre et la paix, et le jeu génère des crises, des révoltes, des indépendances et des événements aléatoires.
+- **Sauvegardes** : sauvegarde automatique, emplacements nommés, et export/import en fichier `.json`.
+- **Conteur intégré** : chaque tour est raconté et les autres pays répondent à tes messages, sans IA payante.
+- **Strictement gratuit** : aucun compte, aucune clé, aucun service payant. Seules la carte, les polices et les bibliothèques sont chargées depuis des sites gratuits (jsDelivr, Google Fonts).
+
+## Fichiers
+
+- `js/donnees.js` : chiffres de départ, blocs d'alliances, scénarios
+- `js/jeu.js` : règles (économie, diplomatie, combat, tours)
+- `js/carte.js` : carte du monde (d3 + world-atlas)
+- `js/conteur.js` : chronique des tours et réponses des diplomates
+- `images/ecran-titre.png` : écran titre créé avec Canva
+- `js/ui.js` : interface

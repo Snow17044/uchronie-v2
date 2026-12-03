@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Uchronie — réécris l'Histoire</title>
+  <meta name="description" content="Jeu gratuit de stratégie et d'histoire alternative : dirige un pays, fais la guerre ou la paix, et réécris l'Histoire.">
+  <meta name="theme-color" content="#16222e">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@500;600;700;800&family=Source+Sans+3:wght@400;600;700&display=swap">
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%231b2a3a'/><circle cx='50' cy='50' r='30' fill='none' stroke='%23d9cfa6' stroke-width='6'/><path d='M20 56c16-14 34 8 60-10' stroke='%23d9cfa6' stroke-width='8' fill='none'/></svg>">
+</head>
+<body>
+  <canvas id="carte" aria-label="Carte du monde"></canvas>
+
+  <!-- Accueil, par-dessus la carte -->
+  <section id="accueil">
+    <div class="accueil-boite">
+      <button id="b-jouer" class="visuel-bouton" aria-label="Jouer : commencer dans le monde de 2025"><img class="visuel" src="images/ecran-titre.png" alt="Uchronie : réécris l'Histoire" width="1280" height="720"></button>
+      <p id="chargement" class="chargement">Chargement de la carte du monde…</p>
+      <div id="accueil-contenu" hidden>
+        <div class="reprendre">
+          <button id="b-continuer" class="principal" hidden>Continuer ma partie</button>
+          <button id="b-charger" class="secondaire">Charger une sauvegarde</button>
+        </div>
+        <h2>Choisis ton monde</h2>
+        <div id="scenarios" class="scenarios"></div>
+        <p class="petit">Entièrement gratuit, sans compte et sans publicité. Tes parties restent dans ce navigateur.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Interface de jeu flottante -->
+  <div id="hud" hidden>
+    <header class="dossier">
+      <div class="moi"><span id="pastille" class="pastille"></span><strong id="mon-nom">—</strong></div>
+      <dl class="chiffres" id="chiffres"></dl>
+    </header>
+
+    <div class="calendrier" aria-live="polite">
+      <div id="date" class="date"></div>
+      <div id="num-tour" class="num-tour"></div>
+    </div>
+
+    <nav class="menu">
+      <button id="b-sauver" class="secondaire">Sauver</button>
+      <button id="b-menu" class="secondaire">Menu</button>
+    </nav>
+
+    <div id="bandeau" class="bandeau" hidden></div>
+
+    <div class="modes-bloc">
+      <div id="legende" class="legende"></div>
+      <div class="modes" id="modes" role="tablist" aria-label="Vue de la carte">
+        <button data-mode="politique" class="actif">Pays</button>
+        <button data-mode="relations">Relations</button>
+        <button data-mode="richesse">Richesse</button>
+        <button data-mode="armee">Armées</button>
+      </div>
+    </div>
+
+    <aside id="panneau">
+      <nav class="onglets" id="onglets">
+        <button data-onglet="nation" class="actif">Mon pays</button>
+        <button data-onglet="fiche">Fiche</button>
+        <button data-onglet="journal">Journal</button>
+      </nav>
+      <div id="contenu-onglet" class="contenu-onglet"></div>
+      <div class="tour">
+        <label for="ordres">Tes ordres pour ce tour</label>
+        <textarea id="ordres" rows="2" placeholder="Ex. : je lance un grand plan d'investissement et je propose une alliance au Brésil."></textarea>
+        <div class="tour-ligne">
+          <select id="pas" aria-label="Durée du tour">
+            <option value="1">1 mois</option>
+            <option value="3" selected>3 mois</option>
+            <option value="6">6 mois</option>
+            <option value="12">1 an</option>
+          </select>
+          <button id="b-tour" class="principal">Fin du tour</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div id="infobulle" class="infobulle" hidden></div>
+  <div id="fond-modal" class="fond-modal" hidden><div id="modal" class="modal" role="dialog" aria-modal="true"></div></div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <input type="file" id="fichier" accept=".json,application/json" hidden>
+
+  <script type="module" src="js/ui.js"></script>
+</body>
+</html>
