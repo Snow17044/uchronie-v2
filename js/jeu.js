@@ -1,6 +1,7 @@
 // Règles du jeu : création de partie, économie, diplomatie, guerre, tours.
 import { PAYS, RATTACHEMENTS, NON_JOUABLES, OTAN, OTSC, RELATIONS_2025, SCENARIOS } from "./donnees.js";
 import { couleurNation } from "./carte.js";
+import { moisOrganisations, creerOrganisation, developper, dissoudre, trouverOrg, TYPES_ORG } from "./organisations.js";
 
 export const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 export const ACTIONS_PAR_TOUR = 3;
@@ -15,7 +16,7 @@ export function nouvellePartie(geo, scenarioId) {
   const etat = {
     version: 2, scenario: sc.id, titreScenario: sc.titre, annee: sc.annee, mois: 0, tour: 1,
     joueur: null, nations: {}, provinces: [], relations: {}, alliances: [], guerres: [],
-    journal: [], discussions: {}, actionsRestantes: ACTIONS_PAR_TOUR, actionsDuTour: [],
+    journal: [], discussions: {}, organisations: [], actionsRestantes: ACTIONS_PAR_TOUR, actionsDuTour: [],
   };
   for (const p of geo) {
     if (NON_JOUABLES.has(p.nom)) { etat.provinces.push({ i: p.i, nom: nomFr(p.nom), owner: null, pop: 0, pib: 0 }); continue; }
@@ -39,7 +40,7 @@ export function nouvellePartie(geo, scenarioId) {
     n.tech = Math.round(borner(20 + 35 * Math.log10(Math.max(1, n.pib / Math.max(n.pop, 0.01))), 10, 95));
   }
   // Blocs et tensions.
-  allianceBloc(etat, OTAN);
+  if (!sc.sansOtan) allianceBloc(etat, OTAN);
   allianceBloc(etat, OTSC);
   for (const [a, b, v] of RELATIONS_2025) if (etat.nations[a] && etat.nations[b]) setRel(etat, a, b, v);
   if (etat.nations.Russia && etat.nations.Ukraine) {
@@ -50,6 +51,30 @@ export function nouvellePartie(geo, scenarioId) {
   // Fusions du scénario.
   for (const f of sc.fusions || []) fusionner(etat, f);
   for (const [a, b] of sc.paix || []) faireLaPaix(etat, a, b, true);
+  // Un pays absorbé par une fusion est remplacé par son nouveau propriétaire.
+  const qui = (id) => (etat.nations[id]?.vivante ? id : etat.provinces.find((p) => p.origine === id)?.owner);
+  for (const [a0, b0, v] of sc.relations || []) { const a = qui(a0), b = qui(b0); if (a && b) setRel(etat, a, b, v); }
+  for (const [a0, b0] of sc.alliances || []) {
+    const a = qui(a0), b = qui(b0);
+    if (a && b && a !== b && !sontAllies(etat, a, b)) etat.alliances.push([a, b]);
+  }
+  for (const [a0, b0, occ] of sc.guerres || []) {
+    const a = qui(a0), b = qui(b0);
+    if (!a || !b || a === b || enGuerre(etat, a, b)) continue;
+    etat.alliances = etat.alliances.filter(([x, y]) => cle(x, y) !== cle(a, b));
+    etat.guerres.push({ a, b, debut: 0 });
+    setRel(etat, a, b, -100);
+    const cible = provincesDe(etat, b).sort((x, y) => y.pib - x.pib)[0];
+    if (occ && cible) cible.occ = { par: a, niveau: occ };
+  }
+  for (const [id0, m] of Object.entries(sc.modifs || {})) {
+    const n = etat.nations[qui(id0)];
+    if (!n) continue;
+    if (m.armee) n.armee = Math.round(n.armee * m.armee);
+    if (m.tresor) n.tresor = arrondi(n.tresor * m.tresor);
+    if (m.stabilite) n.stabilite = borner(n.stabilite + m.stabilite, 0, 100);
+    if (m.tech) n.tech = borner(n.tech + m.tech, 0, 100);
+  }
   colorierAtlas(etat, geo);
   noter(etat, "Début de partie", sc.texte, "info");
   return etat;
@@ -222,13 +247,11 @@ export const ACTIONS_INTERIEURES = {
 export function agirInterieur(etat, nom) {
   const n = etat.nations[etat.joueur];
   const a = ACTIONS_INTERIEURES[nom];
-  if (etat.actionsRestantes <= 0) return { ok: false, msg: "Plus d'actions ce tour. Passe au tour suivant." };
   const c = a.cout(n);
   if (c > n.tresor) return { ok: false, msg: `Il faut ${c} Md$ dans le trésor.` };
   n.tresor = arrondi(n.tresor - c);
   const msg = a.faire(etat, n);
   n.stabilite = borner(n.stabilite, 0, 100);
-  etat.actionsRestantes--;
   etat.actionsDuTour.push(`${a.nom} (${c} Md$)`);
   return { ok: true, msg };
 }
@@ -284,7 +307,6 @@ export function chancePaix(etat, demandeur, cible) {
 export function proposer(etat, type, cible) {
   const moi = etat.joueur, n = etat.nations[moi], c = etat.nations[cible];
   const r = rel(etat, moi, cible);
-  if (etat.actionsRestantes <= 0) return { ok: false, msg: "Plus d'actions ce tour." };
   let ok = false, msg = "";
   switch (type) {
     case "alliance": {
@@ -339,7 +361,6 @@ export function proposer(etat, type, cible) {
       break;
     }
   }
-  etat.actionsRestantes--;
   etat.actionsDuTour.push(`${type} → ${c.nom} : ${ok ? "réussi" : "échec"}`);
   return { ok, msg };
 }
@@ -356,7 +377,7 @@ export function voisinsDe(etat, geo, id) {
 
 // ---------- guerre ----------
 export function estFrontiere(etat, geo, i, id) {
-  return geo[i].voisins.some((v) => etat.provinces[v].owner === id || etat.provinces[v].occ?.par === id);
+  return geo[i].voisins.some((v) => etat.provinces[v].owner === id || (etat.provinces[v].occ?.par === id && etat.provinces[v].occ.niveau >= 50));
 }
 
 export function attaquer(etat, geo, attaquant, i, parJoueur = false) {
@@ -399,7 +420,7 @@ export function attaquer(etat, geo, attaquant, i, parJoueur = false) {
     if (pr.occ && pr.occ.niveau <= 0) pr.occ = null;
     msg = `Défaite en ${pr.nom}. Pertes : ${soldats(pa)} contre ${soldats(pd)}.`;
   }
-  if (parJoueur) { etat.actionsRestantes--; etat.actionsDuTour.push(`Attaque sur ${pr.nom} : ${fa > fd ? "victoire" : "défaite"}`); }
+  if (parJoueur) { etat.actionsDuTour.push(`Attaque sur ${pr.nom} : ${fa > fd ? "victoire" : "défaite"}`); }
   na.stabilite = borner(na.stabilite - (fa > fd ? 0 : 2), 0, 100);
   return { ok: fa > fd, msg };
 }
@@ -449,6 +470,7 @@ function unMois(etat, geo, evts) {
     etat.relations[k] = Math.round(etat.relations[k] * 0.995);
     if (etat.relations[k] === 0) delete etat.relations[k];
   }
+  moisOrganisations(etat, evts);
   if (Math.random() < 0.7) evenementAleatoire(etat, evts);
   recalculer(etat);
 }
@@ -605,6 +627,18 @@ export function ordresLocaux(etat, texte) {
   if (/invest|économ|industri|usine/.test(t)) essayer(() => agirInterieur(etat, "investir"));
   if (/recherche|science|techno/.test(t)) essayer(() => agirInterieur(etat, "rechercher"));
   if (/réform|calm|stabil|apais/.test(t)) essayer(() => agirInterieur(etat, "stabiliser"));
+  // Organisations : « je crée une milice en Ukraine », « fonde une entreprise nommée X »…
+  const motsOrg = { entreprise: /entreprise|société|compagnie|multinationale|firme/, milice: /milice|groupe armé|paramilitaire|guérilla/, parti: /parti(?!r)/, media: /média|journal|chaîne|radio|télé/, universite: /université|école|institut/, espions: /espion|renseignement/, ong: /\bong\b|humanitaire|association|fondation/ };
+  // Une phrase (ou un morceau séparé par « et ») = au plus une organisation.
+  for (const bout of texte.split(/[.;\n]|,|\bet\b/i)) {
+    const b = bout.toLowerCase();
+    if (!/cré|fond|lanc|install|ouvr|monte/.test(b)) continue;
+    const trouves = Object.entries(motsOrg).map(([type, re]) => [type, b.search(re)]).filter(([, i]) => i >= 0).sort((x, y) => x[1] - y[1]);
+    if (!trouves.length) continue;
+    const ou = cites.find((c) => b.includes(c.nom.toLowerCase()));
+    const nom = (bout.match(/(?:nommée?|appelée?|baptisée?)\s+[«"]?\s*(.+?)\s*(?:[»"]|\s(?:en|au|aux|à|dans)\s|$)/i) || [])[1];
+    essayer(() => creerOrganisation(etat, trouves[0][0], ou?.id || moi, nom));
+  }
   for (const c of cites) {
     if (/guerre|attaqu|envahi/.test(t) && !enGuerre(etat, moi, c.id)) essayer(() => proposer(etat, "guerre", c.id));
     else if (/paix|armistice|cessez/.test(t) && enGuerre(etat, moi, c.id)) essayer(() => proposer(etat, "paix", c.id));
@@ -625,10 +659,15 @@ export function ordresStructures(etat, liste) {
   const moi = etat.joueur;
   const sauf = etat.actionsRestantes;
   etat.actionsRestantes = 99; // les ordres écrits ne consomment pas d'actions
-  for (const { type, pays } of liste) {
+  for (const o of liste) {
+    const { type, pays } = o;
     let r = null;
     if (INTERIEURES.includes(type)) r = agirInterieur(etat, type);
-    else {
+    else if (type === "organisation") r = creerOrganisation(etat, TYPES_ORG[o.typeOrg] ? o.typeOrg : "entreprise", pays ? trouverNation(etat, pays) || "?" : moi, o.nom);
+    else if (type === "developper_org" || type === "dissoudre_org") {
+      const org = trouverOrg(etat, o.nom);
+      r = org ? (type === "developper_org" ? developper(etat, org.id) : dissoudre(etat, org.id)) : { msg: `Organisation « ${o.nom} » introuvable.` };
+    } else {
       const cible = trouverNation(etat, pays);
       if (!cible || cible === moi || !etat.nations[cible]?.vivante) { res.push(`Ordre « ${type} » ignoré : pays « ${pays} » introuvable.`); continue; }
       if (type === "guerre" && enGuerre(etat, moi, cible)) continue;

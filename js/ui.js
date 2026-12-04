@@ -4,6 +4,7 @@ import { SCENARIOS } from "./donnees.js";
 import * as J from "./jeu.js";
 import * as Conteur from "./conteur.js";
 import * as IA from "./ia.js";
+import * as O from "./organisations.js";
 
 const $ = (s) => document.querySelector(s);
 const CLE_SAUVEGARDES = "uchronie-v2-sauvegardes";
@@ -27,7 +28,7 @@ async function demarrer() {
   const apercu = J.nouvellePartie(geo, "2025");
   carte.dessiner(apercu, (i) => apercu.nations[apercu.provinces[i].owner]?.couleur || "#3a4652", null);
   $("#scenarios").innerHTML = SCENARIOS.map((s) =>
-    `<button class="scenario" data-id="${s.id}" style="--c:${s.fusions?.[0]?.couleur || "var(--sable)"}"><strong>${echapper(s.titre)}</strong><span>${echapper(s.texte)}</span></button>`).join("");
+    `<button class="scenario" data-id="${s.id}" style="--c:${s.couleur || s.fusions?.[0]?.couleur || "var(--sable)"}"><strong>${echapper(s.titre)}</strong><span>${echapper(s.texte)}</span></button>`).join("");
   $("#scenarios").addEventListener("click", (e) => {
     const b = e.target.closest(".scenario");
     if (b) lancer(J.nouvellePartie(geo, b.dataset.id));
@@ -283,7 +284,7 @@ function blocStats(n) {
 function ongletNation(n) {
   const actions = Object.entries(J.ACTIONS_INTERIEURES).map(([k, a]) => {
     const c = a.cout(n);
-    return `<button data-agir="${k}" ${etat.actionsRestantes <= 0 || c > n.tresor ? "disabled" : ""}><span>${a.nom}</span><small>${a.aide}, ${c} Md$</small></button>`;
+    return `<button data-agir="${k}" ${c > n.tresor ? "disabled" : ""}><span>${a.nom}</span><small>${a.aide}, ${c} Md$</small></button>`;
   }).join("");
   const al = J.allies(etat, n.id).map((id) => etat.nations[id]);
   const en = J.ennemis(etat, n.id).map((id) => etat.nations[id]);
@@ -292,14 +293,58 @@ function ongletNation(n) {
   return `<div class="entete"><span class="pastille" style="background:${n.couleur}"></span><h2>${echapper(n.nom)}</h2></div>
     ${blocStats(n)}
     <h3>Gouverner</h3>
-    <p class="restantes"><b>${etat.actionsRestantes}</b> action${etat.actionsRestantes > 1 ? "s" : ""} restante${etat.actionsRestantes > 1 ? "s" : ""} ce tour</p>
     <div class="actions">${actions}</div>
+    ${blocOrganisations(n)}
     ${en.length ? `<h3>En guerre contre</h3><ul class="liste">${en.map((x) => ligneNation(x, `<span class="tag guerre">guerre</span>`)).join("")}</ul>` : ""}
     ${occ.length ? `<h3>Territoires occupés par l'ennemi</h3><ul class="liste">${occ.map((p) => `<li data-province="${p.i}">${echapper(p.nom)} <span class="tag guerre">${p.occ.niveau} % ${echapper(etat.nations[p.occ.par]?.nom)}</span></li>`).join("")}</ul>` : ""}
     <h3>Alliés</h3>
     ${al.length ? `<p class="petit">${al.map((x) => echapper(x.nom)).join(", ")}. Parle-leur dans l'onglet « Alliés ».</p>` : `<p class="petit">Aucun allié. Clique sur un pays pour lui proposer une alliance.</p>`}
     ${prov.length > 1 ? `<h3>Territoires (${prov.length})</h3>
     <ul class="liste">${prov.filter((p) => p.nom !== n.nom).map((p) => `<li data-province="${p.i}">${echapper(p.nom)}${p.origine && J.nomFr(p.origine) !== n.nom ? ` <span class="tag">conquis</span>` : ""}</li>`).join("")}</ul>` : ""}`;
+}
+
+// ---------- organisations ----------
+function blocOrganisations(n) {
+  const l = etat.organisations || [];
+  const lignes = l.map((o) => {
+    const t = O.TYPES_ORG[o.type], c = O.coutDevelopper(n, o);
+    const ou = o.pays === n.id ? "chez toi" : `en ${echapper(etat.nations[o.pays]?.nom ?? "?")}`;
+    return `<li class="org"><div><b>${echapper(o.nom)}</b><small>${t.nom}, niveau ${o.niveau}, ${ou}</small></div>
+      <button data-org-dev="${o.id}" ${c > n.tresor ? "disabled" : ""} title="Développer : ${c} Md$">+ ${c} Md$</button>
+      <button data-org-fin="${o.id}" class="discret" title="Dissoudre" aria-label="Dissoudre ${echapper(o.nom)}">✕</button></li>`;
+  }).join("");
+  return `<h3>Organisations${l.length ? ` (${l.length})` : ""}</h3>
+    ${l.length ? `<ul class="orgs">${lignes}</ul>` : `<p class="petit">Fonde une entreprise, une milice, un parti, un média, une université, un réseau d'espions ou une ONG, chez toi ou à l'étranger.</p>`}
+    <button class="secondaire" data-org-creer="" style="width:100%">Fonder une organisation</button>`;
+}
+
+function fenetreOrganisation(pays) {
+  const n = etat.nations[etat.joueur];
+  const pays0 = etat.nations[pays]?.vivante ? pays : n.id;
+  const autres = Object.values(etat.nations).filter((x) => x.vivante && x.id !== n.id).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+  const cartes = Object.entries(O.TYPES_ORG).map(([k, t], i) => `<label class="type-org">
+      <input type="radio" name="type" value="${k}" ${i === 0 ? "checked" : ""}>
+      <span><b>${t.nom}</b><small>${t.aide}</small><em>${O.coutCreation(n, k)} Md$${t.risque ? ", risque d'être démasqué" : ""}</em></span>
+    </label>`).join("");
+  ouvrir(`<h2>Fonder une organisation</h2>
+    <form id="f-org">
+      <div class="types-org">${cartes}</div>
+      <label class="champ">Où ?
+        <select name="pays"><option value="${echapper(n.id)}">Chez toi (${echapper(n.nom)})</option>${autres.map((x) => `<option value="${echapper(x.id)}" ${x.id === pays0 ? "selected" : ""}>${echapper(x.nom)}</option>`).join("")}</select>
+      </label>
+      <label class="champ">Nom (facultatif)
+        <input type="text" name="nom" maxlength="50" placeholder="Laisse vide pour un nom au hasard" autocomplete="off">
+      </label>
+      <p class="petit">Trésor disponible : ${nombre(n.tresor, 1)} Md$. Chaque organisation coûte un peu d'entretien par mois, sauf l'entreprise qui rapporte.</p>
+      <div class="pied"><button type="button" data-fermer>Annuler</button><button class="principal">Fonder</button></div>
+    </form>`);
+  $("#f-org").onsubmit = (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const r = O.creerOrganisation(etat, f.type.value, f.pays.value, f.nom.value);
+    toast(r.msg, !r.ok);
+    if (r.ok) { fermer(); onglet = "nation"; rafraichir(); }
+  };
 }
 
 function fiche(id, pourChoisir) {
@@ -318,14 +363,14 @@ function fiche(id, pourChoisir) {
     ${blocStats(n)}`;
   if (pourChoisir) return html + `<button class="principal" data-choisir="${echapper(id)}" style="width:100%">Diriger ${echapper(n.nom)}</button>`;
   if (id === moi) {
-    if (p?.occ && J.enGuerre(etat, moi, p.occ.par)) html += `<button class="principal" data-attaquer="${p.i}" ${etat.actionsRestantes <= 0 ? "disabled" : ""} style="width:100%">Contre-attaquer en ${echapper(p.nom)}</button>`;
+    if (p?.occ && J.enGuerre(etat, moi, p.occ.par)) html += `<button class="principal" data-attaquer="${p.i}" style="width:100%">Contre-attaquer en ${echapper(p.nom)}</button>`;
     return html + `<p class="petit">C'est ton pays. Gère-le dans l'onglet « Mon pays ».</p>`;
   }
   const guerre = J.enGuerre(etat, moi, id), allie = J.sontAllies(etat, moi, id);
-  const desactive = etat.actionsRestantes <= 0 ? "disabled" : "";
+  const desactive = "";
   const enGuerreTags = J.ennemis(etat, id).map((e) => etat.nations[e].nom);
   if (guerre || allie || enGuerreTags.length) html += `<p>${guerre ? `<span class="tag guerre">en guerre contre toi</span> ` : ""}${allie ? `<span class="tag allie">ton allié</span> ` : ""}${enGuerreTags.length ? `<span class="petit">En guerre contre : ${enGuerreTags.map(echapper).join(", ")}</span>` : ""}</p>`;
-  html += `<h3>Diplomatie</h3><p class="restantes"><b>${etat.actionsRestantes}</b> action${etat.actionsRestantes > 1 ? "s" : ""} restante${etat.actionsRestantes > 1 ? "s" : ""} ce tour</p><div class="actions">`;
+  html += `<h3>Diplomatie</h3><div class="actions">`;
   if (guerre) {
     const terre = J.estFrontiere(etat, geo, p.i, moi);
     html += `<button data-attaquer="${p.i}" class="guerre" ${desactive}><span>Attaquer ${echapper(p.nom)}</span><small>${terre ? "par la frontière" : "débarquement (plus risqué)"}</small></button>
@@ -340,6 +385,7 @@ function fiche(id, pourChoisir) {
       <button data-proposer="guerre" class="guerre" ${desactive}><span>Déclarer la guerre</span><small>ses alliés peuvent réagir</small></button>`;
   }
   html += `</div>`;
+  html += `<button class="secondaire" data-org-creer="${echapper(id)}" style="width:100%;margin-top:.5rem">Fonder une organisation en ${echapper(n.nom)}</button>`;
   // Discussion
   const fil = etat.discussions[id] || [];
   html += `<h3>Discuter avec ${echapper(n.nom)} </h3>
@@ -370,9 +416,15 @@ function brancherJeu() {
   $("#b-menu").onclick = () => { sauver("auto"); location.reload(); };
   $("#fichier").onchange = importer;
   $("#contenu-onglet").addEventListener("click", (e) => {
-    const t = e.target.closest("[data-agir],[data-proposer],[data-attaquer],[data-choisir],[data-voir],[data-province],[data-question],[data-ia],#b-autre-pays");
+    const t = e.target.closest("[data-agir],[data-proposer],[data-attaquer],[data-choisir],[data-voir],[data-province],[data-question],[data-ia],[data-org-creer],[data-org-dev],[data-org-fin],#b-autre-pays");
     if (!t) return;
     if (t.dataset.ia != null) return fenetreIA();
+    if (t.dataset.orgCreer != null) return fenetreOrganisation(t.dataset.orgCreer || etat.joueur);
+    if (t.dataset.orgDev || t.dataset.orgFin) {
+      if (t.dataset.orgFin && !confirm("Dissoudre cette organisation ? L'argent investi est perdu.")) return;
+      const r = t.dataset.orgDev ? O.developper(etat, t.dataset.orgDev) : O.dissoudre(etat, t.dataset.orgFin);
+      toast(r.msg, !r.ok); rafraichir(); return;
+    }
     if (t.dataset.question) { if (!occupe) demanderConseiller(t.dataset.question); return; }
     if (t.id === "b-autre-pays") { etat.joueur = null; lancer(etat); return; }
     if (t.dataset.choisir) return choisirPays(t.dataset.choisir);
@@ -530,7 +582,7 @@ function sauver(nom) {
 function charger(e) {
   if (!e || e.version !== 2 || !Array.isArray(e.provinces) || e.provinces.length !== geo.length) return toast("Sauvegarde incompatible.", true);
   delete e._quand;
-  for (const id of ["FED_EUROPE", "URSS", "GRANDE_COLOMBIE", "MAGHREB"]) if (e.nations[id]) e.nations[id].couleurFixe = true;
+  for (const sc of SCENARIOS) for (const f of sc.fusions || []) if (e.nations[f.id]) e.nations[f.id].couleurFixe = true;
   J.colorierAtlas(e, geo);
   lancer(e);
 }

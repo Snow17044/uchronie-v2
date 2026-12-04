@@ -2,6 +2,7 @@
 // cachées chez Vercel. Le joueur colle une fois une clé « site » de Syrius (limitée à l'adresse du jeu),
 // gardée dans ce navigateur seulement. Si Syrius ne répond pas, le jeu reprend le conteur intégré.
 import * as J from "./jeu.js";
+import * as O from "./organisations.js";
 
 const CLE_STOCKAGE = "uchronie-v2-cles-ia";
 const SYRIUS_URL = "https://syriusprojet1.vercel.app/api/v1/chat";
@@ -133,20 +134,22 @@ function verifierAccord(etat, id, a, dejaAccord) {
 }
 
 // ---------- ordres écrits ----------
-const TYPES_ORDRES = ["recruter", "investir", "rechercher", "stabiliser", "demobiliser", "guerre", "paix", "alliance", "commerce", "sanctions", "aide", "rompre"];
+const TYPES_ORDRES = ["recruter", "investir", "rechercher", "stabiliser", "demobiliser", "guerre", "paix", "alliance", "commerce", "sanctions", "aide", "rompre", "organisation", "developper_org", "dissoudre_org"];
 export async function comprendreOrdres(etat, geo, texte) {
   const moi = etat.joueur;
   const voisins = [...new Set(J.provincesDe(etat, moi).flatMap((p) => geo[p.i].voisins).map((i) => etat.provinces[i]?.owner).filter((o) => o && o !== moi))]
     .map((o) => etat.nations[o]?.nom).filter(Boolean).slice(0, 20);
   const systeme = `Tu es le chef de cabinet du dirigeant de ce pays : ${etat.nations[moi].nom}, dans un jeu de stratégie (${J.dateTexte(etat)}). Traduis les ordres du dirigeant en actions du jeu.
 Actions possibles (type) : recruter (renforcer l'armée), investir (économie), rechercher (technologie), stabiliser (réformes, calmer le pays), demobiliser (réduire l'armée), guerre, paix, alliance, commerce, sanctions, aide (envoyer de l'argent), rompre (une alliance). Les six dernières demandent "pays" : le nom exact d'un pays en français.
+Organisations : organisation (fonder une organisation : "typeOrg" parmi entreprise, milice, parti, media, universite, espions, ong ; "pays" = pays où elle s'installe, vide pour notre pays ; "nom" = son nom si le dirigeant le donne, sinon un nom crédible), developper_org et dissoudre_org ("nom" de l'organisation existante).
+Nos organisations : ${O.resumeOrgs(etat)}.
 Pays voisins : ${voisins.join(", ") || "aucun"}.
 Ne mets que les actions vraiment demandées, 6 au plus. Si un ordre est impossible dans le jeu, ne l'invente pas : explique-le dans "commentaire".
-Réponds UNIQUEMENT en JSON : {"actions": [{"type": "...", "pays": "..."}], "commentaire": "une ou deux phrases du chef de cabinet au dirigeant"}`;
+Réponds UNIQUEMENT en JSON : {"actions": [{"type": "...", "pays": "...", "typeOrg": "...", "nom": "..."}], "commentaire": "une ou deux phrases du chef de cabinet au dirigeant"}`;
   const r = await demander([{ role: "system", content: systeme }, { role: "user", content: texte }]);
   const actions = (Array.isArray(r.actions) ? r.actions : [])
     .filter((a) => a && TYPES_ORDRES.includes(String(a.type).toLowerCase()))
-    .map((a) => ({ type: String(a.type).toLowerCase(), pays: a.pays ? String(a.pays) : "" }))
+    .map((a) => ({ type: String(a.type).toLowerCase(), pays: a.pays ? String(a.pays) : "", typeOrg: String(a.typeOrg || "").toLowerCase().replace("é", "e"), nom: a.nom ? String(a.nom).slice(0, 50) : "" }))
     .slice(0, 6);
   return { actions, commentaire: typeof r.commentaire === "string" ? r.commentaire.slice(0, 400) : "" };
 }
@@ -164,6 +167,7 @@ Pays du joueur — ${fichePays(etat, moi.id)}.
 Ordres donnés par le dirigeant : ${ordres || "aucun ordre écrit"}.
 Décisions appliquées : ${actions.length ? [...new Set(actions)].join(" ; ") : "aucune"}.
 Guerres en cours : ${fronts.join(", ") || "aucune"}.
+Organisations fondées par le joueur : ${O.resumeOrgs(etat)}.
 Événements dans le monde : ${evts.slice(0, 10).map((e) => `${e.titre} (${e.texte})`).join(" ; ") || "rien de notable"}.
 Résumé factuel du tour : ${brouillon}`;
   const r = await demander([{ role: "system", content: systeme }, { role: "user", content: faits }]);
@@ -186,11 +190,12 @@ function tableauStrategique(etat, geo) {
     .sort((a, b) => J.rel(etat, moi, b.id) - J.rel(etat, moi, a.id)).slice(0, 5);
   return `Date : ${J.dateTexte(etat)}, tour ${etat.tour}.
 Notre pays — ${fichePays(etat, moi)}. Puissance militaire : ${force(moi)}.
-Actions restantes ce tour : ${etat.actionsRestantes} sur 3. Actions possibles (onglet « Pays ») : ${actions}.
+Pas de limite d'actions par tour (seul le trésor limite). Actions possibles (onglet « Pays ») : ${actions}.
 Guerres : ${ens.map((e) => `${nom(e)} (puissance ${force(e)}, chance de paix ≈ ${Math.round(J.chancePaix(etat, moi, e) * 100)} %)`).join(", ") || "aucune"}.
 Nos provinces occupées : ${occupees.join(", ") || "aucune"}. Provinces ennemies que nous occupons : ${tenues.join(", ") || "aucune"}.
 Alliés : ${allies.map((a) => `${nom(a)} (puissance ${force(a)})`).join(", ") || "aucun"}.
 Voisins : ${voisins.map((v) => `${nom(v)} (relations ${J.rel(etat, moi, v)}, puissance ${force(v)}${J.sontAllies(etat, moi, v) ? ", allié" : ""}${J.enGuerre(etat, moi, v) ? ", en guerre" : ""})`).join(", ") || "aucun (île)"}.
+Nos organisations (entreprises, milices, partis, médias, universités, espions, ONG) : ${O.resumeOrgs(etat)}.
 Pays amis non alliés : ${amis.map((x) => `${x.nom} (+${J.rel(etat, moi, x.id)})`).join(", ") || "aucun"}.
 Derniers événements : ${etat.journal.slice(0, 6).map((j) => j.titre).join(" ; ") || "aucun"}.`;
 }
@@ -198,7 +203,7 @@ Derniers événements : ${etat.journal.slice(0, 6).map((j) => j.titre).join(" ; 
 export async function conseiller(etat, geo, message) {
   const n = etat.nations[etat.joueur];
   const systeme = `Tu es le conseiller spécial du dirigeant de ce pays : ${n.nom}, dans Uchronie, un jeu de stratégie et d'histoire alternative. Tu le tutoies avec respect, tu es franc, lucide et concret, comme un vrai conseiller politique et militaire.
-Appuie-toi UNIQUEMENT sur le tableau ci-dessous : n'invente aucun chiffre ni aucun événement. Recommande des choses faisables dans le jeu : les actions de l'onglet « Pays », la diplomatie depuis la fiche d'un pays (alliance, commerce, aide, sanctions, guerre, paix), attaquer une province frontalière en guerre, discuter avec un pays ou avec les alliés, écrire des ordres libres.
+Appuie-toi UNIQUEMENT sur le tableau ci-dessous : n'invente aucun chiffre ni aucun événement. Recommande des choses faisables dans le jeu : les actions de l'onglet « Pays », la diplomatie depuis la fiche d'un pays (alliance, commerce, aide, sanctions, guerre, paix), fonder ou développer des organisations (entreprise, milice, parti, média, université, réseau d'espions, ONG) chez nous ou à l'étranger, attaquer une province frontalière en guerre, discuter avec un pays ou avec les alliés, écrire des ordres libres.
 Réponds en français, en 3 à 6 phrases ou au plus 4 points courts commençant par « • ». Pas de titres, pas de markdown en gras.
 TABLEAU DE LA SITUATION :
 ${tableauStrategique(etat, geo)}`;

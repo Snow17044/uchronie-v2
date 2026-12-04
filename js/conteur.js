@@ -142,9 +142,6 @@ export function conseilHorsLigne(etat, geo) {
   }
   if (moi.tech < 55) points.push(`Notre technologie (${Math.round(moi.tech)}) est en retard : une action « Recherche » rendrait l'armée plus efficace.`);
   if (points.length < 3 && moi.tresor > 0) points.push("L'économie est la base de tout : « Investir » augmente le PIB et donc le trésor des prochains tours.");
-  points.push(etat.actionsRestantes > 0
-    ? `Il te reste ${etat.actionsRestantes} action${etat.actionsRestantes > 1 ? "s" : ""} ce tour-ci.`
-    : "Tu as utilisé toutes tes actions : passe au tour suivant.");
   return points.slice(0, 5).map((p) => "• " + p).join("\n");
 }
 

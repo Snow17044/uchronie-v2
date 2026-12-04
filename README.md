@@ -23,8 +23,9 @@ C'est un site statique, sans serveur ni base de données : il suffit de déposer
 ## Ce qu'il y a dedans
 
 - **Carte** : tous les pays du monde, avec le zoom, deux vues (pays, relations) et l'occupation hachurée en temps de guerre.
-- **Scénarios** : le monde de 2025, la Fédération européenne, l'URSS qui n'est jamais tombée, la Grande Colombie et le Maghreb uni.
-- **Gouverner** : 3 actions par tour (recruter, investir, faire de la recherche, stabiliser, démobiliser), plus des ordres écrits librement.
+- **15 scénarios** : le monde de 2025, la Troisième Guerre mondiale, la crise du détroit de Taïwan, la fin de l'OTAN, la guerre du Cachemire, et des mondes où sont nés (ou ont survécu) la Fédération européenne, l'URSS, la Grande Colombie, le Maghreb uni, la République arabe unie, la Fédération ouest-africaine, la Yougoslavie, l'Union nordique, la Corée réunifiée et l'Autriche-Hongrie.
+- **Gouverner** : aucune limite d'actions par tour, seul le trésor compte (recruter, investir, faire de la recherche, stabiliser, démobiliser), plus des ordres écrits librement.
+- **Organisations** : fonde des entreprises, des milices, des partis politiques, des médias, des universités, des réseaux d'espions et des ONG, chez toi ou à l'étranger, puis développe-les sans limite de niveau. Elles agissent chaque mois (argent, soldats, technologie, influence, sabotage) ; les activités secrètes peuvent être démasquées, et une entreprise installée chez un ennemi est nationalisée. Bouton « Fonder une organisation » dans l'onglet « Pays », sur la fiche d'un pays, ou par un ordre écrit (« je crée une milice en Ukraine »).
 - **Diplomatie** : alliances, accords commerciaux, aide, sanctions, paix, déclarations de guerre, et discussion par messages avec chaque pays.
 - **Guerre** : l'occupation progresse province par province ; à la paix, les territoires occupés à 60 % ou plus sont cédés. Les alliés entrent en guerre, il y a des contre-attaques et des débarquements.
 - **Monde vivant** : les pays dirigés par l'ordinateur font la guerre et la paix, et le jeu génère des crises, des révoltes, des indépendances et des événements aléatoires.
@@ -41,6 +42,7 @@ C'est un site statique, sans serveur ni base de données : il suffit de déposer
 - `js/jeu.js` : règles (économie, diplomatie, combat, tours)
 - `js/carte.js` : carte du monde (d3 + world-atlas)
 - `js/conteur.js` : chronique des tours et réponses des diplomates sans IA
+- `js/organisations.js` : entreprises, milices, partis, médias, universités, espions et ONG
 - `js/ia.js` : IA via Syrius (diplomates, conseiller, alliés, ordres, chronique)
 - `images/ecran-titre.png` : écran titre créé avec Canva
 - `js/ui.js` : interface
