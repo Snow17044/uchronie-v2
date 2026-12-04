@@ -22,19 +22,18 @@ C'est un site statique, sans serveur ni base de données : il suffit de déposer
 
 ## Ce qu'il y a dedans
 
-- **Carte** : tous les pays du monde, avec le zoom, quatre vues (pays, relations, richesse, armées) et l'occupation hachurée en temps de guerre.
+- **Carte** : tous les pays du monde, avec le zoom, deux vues (pays, relations) et l'occupation hachurée en temps de guerre.
 - **Scénarios** : le monde de 2025, la Fédération européenne, l'URSS qui n'est jamais tombée, la Grande Colombie et le Maghreb uni.
 - **Gouverner** : 3 actions par tour (recruter, investir, faire de la recherche, stabiliser, démobiliser), plus des ordres écrits librement.
 - **Diplomatie** : alliances, accords commerciaux, aide, sanctions, paix, déclarations de guerre, et discussion par messages avec chaque pays.
 - **Guerre** : l'occupation progresse province par province ; à la paix, les territoires occupés à 60 % ou plus sont cédés. Les alliés entrent en guerre, il y a des contre-attaques et des débarquements.
 - **Monde vivant** : les pays dirigés par l'ordinateur font la guerre et la paix, et le jeu génère des crises, des révoltes, des indépendances et des événements aléatoires.
 - **Sauvegardes** : sauvegarde automatique, emplacements nommés, et export/import en fichier `.json`.
-- **Vraies IA gratuites** (bouton « IA ») : les pays répondent vraiment, tes ordres écrits sont compris et chaque tour est raconté par l'IA.
-  - **Syrius** : avec une clé « site » de Syrius (créée dans Syrius, limitée à `https://snow17044.github.io`), le jeu passe par l'API publique de Syrius, qui répond avec ses propres IA (Groq, OpenRouter…) : leurs clés restent cachées chez Vercel.
-  - **Clés perso** : Groq, Mistral, Gemini ou OpenRouter, utilisées si Syrius est à sa limite.
-  - Toutes ces clés sont collées dans le jeu et restent dans le navigateur du joueur : aucune n'est dans le code du site.
-- **Conteur intégré** : sans clé, ou si aucune IA ne répond, chaque tour est quand même raconté et les pays répondent, sans rien payer.
-- **Strictement gratuit** : aucun compte obligatoire, aucun service payant (les clés d'IA sont facultatives et viennent d'offres gratuites). Seules la carte, les polices et les bibliothèques sont chargées depuis des sites gratuits (jsDelivr, Google Fonts).
+- **Conseiller** (onglet « Conseiller ») : il connaît toute la situation (armées, guerres, voisins, alliés, trésor) et te conseille ; boutons « Point de situation », « Menaces », « Alliances ».
+- **Conseil des alliés** (onglet « Alliés ») : tu parles à tous tes alliés à la fois, les plus concernés répondent chacun avec leurs intérêts.
+- **Vraies IA gratuites** (bouton « Activer l'IA » de l'accueil) : les pays, ton conseiller et tes alliés répondent vraiment, tes ordres écrits sont compris et chaque tour est raconté par l'IA. Le jeu passe par l'API publique de Syrius, qui répond avec toutes ses IA (Groq, OpenRouter, Mistral, Gemini…) : leurs clés restent cachées chez Vercel. Il suffit de coller une fois une clé « site » de Syrius (limitée à `https://snow17044.github.io`), gardée dans le navigateur du joueur et jamais dans le code du site.
+- **Conteur intégré** : sans IA, ou si Syrius ne répond pas, chaque tour est quand même raconté, les pays répondent et le conseiller donne une analyse simple.
+- **Strictement gratuit** : aucun compte obligatoire, aucun service payant (l'IA passe par les offres gratuites de Syrius). Seules la carte, les polices et les bibliothèques sont chargées depuis des sites gratuits (jsDelivr, Google Fonts).
 
 ## Fichiers
 
@@ -42,6 +41,6 @@ C'est un site statique, sans serveur ni base de données : il suffit de déposer
 - `js/jeu.js` : règles (économie, diplomatie, combat, tours)
 - `js/carte.js` : carte du monde (d3 + world-atlas)
 - `js/conteur.js` : chronique des tours et réponses des diplomates sans IA
-- `js/ia.js` : vraies IA (Groq, Mistral, Gemini, OpenRouter) avec les clés du joueur
+- `js/ia.js` : IA via Syrius (diplomates, conseiller, alliés, ordres, chronique)
 - `images/ecran-titre.png` : écran titre créé avec Canva
 - `js/ui.js` : interface

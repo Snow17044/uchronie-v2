@@ -1,48 +1,34 @@
-// Vraies IA gratuites.
-// 1. Syrius d'abord : il répond avec SES IA (Groq, OpenRouter…) ; leurs clés restent cachées chez Vercel.
-//    Le jeu n'a qu'une clé « site » de Syrius, qui ne marche que depuis l'adresse du jeu, avec un quota par jour.
-// 2. Puis les clés perso éventuelles (Groq, Mistral, Gemini, OpenRouter), gardées dans ce navigateur seulement.
-// 3. Si rien ne répond, le jeu reprend tout seul le conteur intégré (conteur.js).
+// IA du jeu : Syrius répond avec toutes SES IA (Groq, OpenRouter, Mistral, Gemini…) ; leurs clés restent
+// cachées chez Vercel. Le joueur colle une fois une clé « site » de Syrius (limitée à l'adresse du jeu),
+// gardée dans ce navigateur seulement. Si Syrius ne répond pas, le jeu reprend le conteur intégré.
 import * as J from "./jeu.js";
 
 const CLE_STOCKAGE = "uchronie-v2-cles-ia";
 const SYRIUS_URL = "https://syriusprojet1.vercel.app/api/v1/chat";
-// Clé « site » de Syrius : visible exprès, elle est refusée partout sauf sur l'adresse du jeu.
-const SYRIUS_CLE_SITE = "";
-const cleSyrius = () => cles().syrius || SYRIUS_CLE_SITE;
-export const syriusBranche = () => !!cleSyrius();
-
-export const FOURNISSEURS = [
-  { id: "groq", nom: "Groq", url: "https://api.groq.com/openai/v1", modeles: ["openai/gpt-oss-120b", "openai/gpt-oss-20b"],
-    lien: "https://console.groq.com/keys", aide: "Gratuit, très rapide (environ 1 000 messages par jour)." },
-  { id: "mistral", nom: "Mistral", url: "https://api.mistral.ai/v1", modeles: ["mistral-small-latest"],
-    lien: "https://console.mistral.ai/api-keys", aide: "Gratuit avec l'offre « Experiment », très bon en français." },
-  { id: "gemini", nom: "Gemini (Google)", url: "https://generativelanguage.googleapis.com/v1beta/openai", modeles: ["gemini-flash-latest"],
-    lien: "https://aistudio.google.com/apikey", aide: "Gratuit, sert de relais." },
-  { id: "openrouter", nom: "OpenRouter", url: "https://openrouter.ai/api/v1",
-    modeles: ["nvidia/nemotron-3-ultra-550b-a55b:free", "google/gemma-4-31b-it:free"],
-    lien: "https://openrouter.ai/keys", aide: "Modèles « :free », environ 50 messages par jour." },
-];
 
 export function cles() {
   try { return JSON.parse(localStorage.getItem(CLE_STOCKAGE) || "{}") || {}; } catch { return {}; }
 }
-export function enregistrerCles(c) {
-  const propre = {};
-  for (const id of ["syrius", ...FOURNISSEURS.map((f) => f.id)]) if (typeof c[id] === "string" && c[id].trim()) propre[id] = c[id].trim();
-  localStorage.setItem(CLE_STOCKAGE, JSON.stringify(propre));
+export function enregistrerCleSyrius(cle) {
+  localStorage.setItem(CLE_STOCKAGE, JSON.stringify(cle.trim() ? { syrius: cle.trim() } : {}));
 }
-export const active = () => syriusBranche() || FOURNISSEURS.some((f) => cles()[f.id]);
+const cleSyrius = () => cles().syrius || "";
+export const active = () => !!cleSyrius();
 
 // Syrius n'accepte que des messages « user » / « assistant » (4 000 caractères chacun) :
 // les consignes du jeu passent donc en tête du premier message.
 async function appelSyrius(messages, cle = cleSyrius()) {
   const consignes = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
   const reste = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role, content: m.content }));
+  while (reste.length && reste[0].role !== "user") reste.shift();
   if (consignes && reste.length) {
     const premier = reste[0];
     const place = 3950 - premier.content.length - 60;
-    premier.content = `CONSIGNES DU JEU (à suivre exactement) :\n${consignes.slice(0, Math.max(place, 1500))}\n\n---\n${premier.content}`.slice(0, 3990);
+    premier.content = `CONSIGNES DU JEU (à suivre exactement) :
+${consignes.slice(0, Math.max(place, 1500))}
+
+---
+${premier.content}`.slice(0, 3990);
   }
   const stop = new AbortController();
   const minuteur = setTimeout(() => stop.abort(), 45000);
@@ -57,40 +43,8 @@ async function appelSyrius(messages, cle = cleSyrius()) {
     if (!rep.ok) throw new Error(`Syrius : ${corps.error || "erreur " + rep.status}`);
     if (!corps.reply) throw new Error("Syrius : réponse vide");
     return corps.reply;
-  } finally {
-    clearTimeout(minuteur);
-  }
-}
-
-let dernier = null; // nom de la dernière IA qui a répondu
-export const derniereIA = () => dernier;
-
-async function appel(f, modele, cle, messages, { json, max }) {
-  const corps = { model: modele, messages, temperature: 0.8, max_tokens: max };
-  if (json) corps.response_format = { type: "json_object" };
-  if (modele.startsWith("openai/gpt-oss")) corps.reasoning_effort = "low";
-  const stop = new AbortController();
-  const minuteur = setTimeout(() => stop.abort(), 30000);
-  try {
-    let rep = await fetch(`${f.url}/chat/completions`, {
-      method: "POST", signal: stop.signal,
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${cle}` },
-      body: JSON.stringify(corps),
-    });
-    if (rep.status === 400 && json) { // certains modèles refusent le mode JSON : on réessaie sans
-      delete corps.response_format;
-      rep = await fetch(`${f.url}/chat/completions`, {
-        method: "POST", signal: stop.signal,
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${cle}` },
-        body: JSON.stringify(corps),
-      });
-    }
-    if (rep.status === 401 || rep.status === 403) throw Object.assign(new Error(`${f.nom} : clé refusée`), { cle: true });
-    if (rep.status === 429) throw new Error(`${f.nom} : limite gratuite atteinte pour l'instant`);
-    if (!rep.ok) throw new Error(`${f.nom} : erreur ${rep.status}`);
-    const texte = (await rep.json())?.choices?.[0]?.message?.content;
-    if (!texte) throw new Error(`${f.nom} : réponse vide`);
-    return texte;
+  } catch (e) {
+    throw e.name === "AbortError" ? new Error("Syrius : trop lent") : e;
   } finally {
     clearTimeout(minuteur);
   }
@@ -102,42 +56,16 @@ function lireJSON(texte) {
   return JSON.parse(texte.slice(debut, fin + 1));
 }
 
-// Essaie chaque IA qui a une clé, dans l'ordre, jusqu'à ce qu'une réponde.
-export async function demander(messages, { json = true, max = 700 } = {}) {
-  const c = cles();
-  const erreurs = [];
-  if (syriusBranche()) {
-    try {
-      const texte = await appelSyrius(messages);
-      const res = json ? lireJSON(texte) : texte;
-      dernier = "de Syrius";
-      return res;
-    } catch (e) {
-      erreurs.push(e.name === "AbortError" ? "Syrius : trop lent" : e.message);
-    }
-  }
-  for (const f of FOURNISSEURS) {
-    if (!c[f.id]) continue;
-    for (const modele of f.modeles) {
-      try {
-        const texte = await appel(f, modele, c[f.id], messages, { json, max });
-        const res = json ? lireJSON(texte) : texte;
-        dernier = f.nom;
-        return res;
-      } catch (e) {
-        erreurs.push(e.name === "AbortError" ? `${f.nom} : trop lent` : e.message);
-        if (e.cle) break; // clé refusée : inutile d'essayer les autres modèles de ce service
-      }
-    }
-  }
-  throw new Error(erreurs.join(" ; ") || "aucune clé d'IA");
+export async function demander(messages, { json = true } = {}) {
+  if (!active()) throw new Error("IA non activée");
+  const texte = await appelSyrius(messages);
+  return json ? lireJSON(texte) : texte.trim();
 }
+export const derniereIA = () => "de Syrius";
 
 // Vérifie une clé avec une toute petite question.
-export async function tester(id, cle) {
-  if (id === "syrius") { await appelSyrius([{ role: "user", content: "Réponds seulement : ok" }], cle); return; }
-  const f = FOURNISSEURS.find((x) => x.id === id);
-  await appel(f, f.modeles[0], cle, [{ role: "user", content: "Réponds seulement : ok" }], { json: false, max: 20 });
+export async function tester(cle) {
+  await appelSyrius([{ role: "user", content: "Réponds seulement : ok" }], cle);
 }
 
 // ---------- contexte du jeu ----------
@@ -145,7 +73,7 @@ const arrondi = (x, d = 0) => Number(x).toLocaleString("fr-FR", { maximumFractio
 function fichePays(etat, id) {
   const n = etat.nations[id];
   return `${n.nom} : ${arrondi(n.pop)} M d'habitants, PIB ${arrondi(n.pib)} Md$, trésor ${arrondi(n.tresor, 1)} Md$, `
-    + `armée ${arrondi(n.armee)} soldats, stabilité ${Math.round(n.stabilite)}/100, technologie ${Math.round(n.tech)}/100`;
+    + `armée ${arrondi(n.armee)} milliers de soldats, stabilité ${Math.round(n.stabilite)}/100, technologie ${Math.round(n.tech)}/100`;
 }
 function situation(etat, moi, id) {
   const r = Math.round(J.rel(etat, moi, id));
@@ -176,7 +104,7 @@ Réponds UNIQUEMENT avec un objet JSON : {"reponse": "ton message", "relation": 
   for (const m of fil) messages.push({ role: m.de === "moi" ? "user" : "assistant", content: m.de === "moi" ? m.texte : JSON.stringify({ reponse: m.texte }) });
   messages.push({ role: "user", content: message });
 
-  const r = await demander(messages, { max: 500 });
+  const r = await demander(messages);
   const reponse = String(r.reponse || "").trim();
   if (!reponse) throw new Error("réponse vide");
   return { reponse, relation: Number(r.relation) || 0, accord: verifierAccord(etat, id, r.accord, dejaAccord) };
@@ -215,7 +143,7 @@ Actions possibles (type) : recruter (renforcer l'armée), investir (économie), 
 Pays voisins : ${voisins.join(", ") || "aucun"}.
 Ne mets que les actions vraiment demandées, 6 au plus. Si un ordre est impossible dans le jeu, ne l'invente pas : explique-le dans "commentaire".
 Réponds UNIQUEMENT en JSON : {"actions": [{"type": "...", "pays": "..."}], "commentaire": "une ou deux phrases du chef de cabinet au dirigeant"}`;
-  const r = await demander([{ role: "system", content: systeme }, { role: "user", content: texte }], { max: 400 });
+  const r = await demander([{ role: "system", content: systeme }, { role: "user", content: texte }]);
   const actions = (Array.isArray(r.actions) ? r.actions : [])
     .filter((a) => a && TYPES_ORDRES.includes(String(a.type).toLowerCase()))
     .map((a) => ({ type: String(a.type).toLowerCase(), pays: a.pays ? String(a.pays) : "" }))
@@ -238,8 +166,87 @@ Décisions appliquées : ${actions.length ? [...new Set(actions)].join(" ; ") : 
 Guerres en cours : ${fronts.join(", ") || "aucune"}.
 Événements dans le monde : ${evts.slice(0, 10).map((e) => `${e.titre} (${e.texte})`).join(" ; ") || "rien de notable"}.
 Résumé factuel du tour : ${brouillon}`;
-  const r = await demander([{ role: "system", content: systeme }, { role: "user", content: faits }], { max: 1100 });
+  const r = await demander([{ role: "system", content: systeme }, { role: "user", content: faits }]);
   const titre = String(r.titre || "").trim(), recit = String(r.recit || "").trim();
   if (!titre || recit.length < 80) throw new Error("récit trop court");
   return { titre: titre.slice(0, 90), recit };
+}
+
+// ---------- conseiller ----------
+function tableauStrategique(etat, geo) {
+  const moi = etat.joueur, n = etat.nations[moi];
+  const nom = (id) => etat.nations[id].nom;
+  const force = (id) => Math.round(J.puissance(etat.nations[id]));
+  const ens = J.ennemis(etat, moi), allies = J.allies(etat, moi);
+  const voisins = J.voisinsDe(etat, geo, moi);
+  const actions = Object.entries(J.ACTIONS_INTERIEURES).map(([, a]) => `${a.nom} (${a.aide}, ${a.cout(n)} Md$)`).join(", ");
+  const occupees = etat.provinces.filter((p) => p.owner === moi && p.occ).map((p) => `${p.nom} (${p.occ.niveau} % par ${nom(p.occ.par)})`);
+  const tenues = etat.provinces.filter((p) => p.occ?.par === moi).map((p) => `${p.nom} de ${nom(p.owner)} (${p.occ.niveau} %)`);
+  const amis = Object.values(etat.nations).filter((x) => x.vivante && x.id !== moi && !allies.includes(x.id) && J.rel(etat, moi, x.id) > 30)
+    .sort((a, b) => J.rel(etat, moi, b.id) - J.rel(etat, moi, a.id)).slice(0, 5);
+  return `Date : ${J.dateTexte(etat)}, tour ${etat.tour}.
+Notre pays — ${fichePays(etat, moi)}. Puissance militaire : ${force(moi)}.
+Actions restantes ce tour : ${etat.actionsRestantes} sur 3. Actions possibles (onglet « Pays ») : ${actions}.
+Guerres : ${ens.map((e) => `${nom(e)} (puissance ${force(e)}, chance de paix ≈ ${Math.round(J.chancePaix(etat, moi, e) * 100)} %)`).join(", ") || "aucune"}.
+Nos provinces occupées : ${occupees.join(", ") || "aucune"}. Provinces ennemies que nous occupons : ${tenues.join(", ") || "aucune"}.
+Alliés : ${allies.map((a) => `${nom(a)} (puissance ${force(a)})`).join(", ") || "aucun"}.
+Voisins : ${voisins.map((v) => `${nom(v)} (relations ${J.rel(etat, moi, v)}, puissance ${force(v)}${J.sontAllies(etat, moi, v) ? ", allié" : ""}${J.enGuerre(etat, moi, v) ? ", en guerre" : ""})`).join(", ") || "aucun (île)"}.
+Pays amis non alliés : ${amis.map((x) => `${x.nom} (+${J.rel(etat, moi, x.id)})`).join(", ") || "aucun"}.
+Derniers événements : ${etat.journal.slice(0, 6).map((j) => j.titre).join(" ; ") || "aucun"}.`;
+}
+
+export async function conseiller(etat, geo, message) {
+  const n = etat.nations[etat.joueur];
+  const systeme = `Tu es le conseiller spécial du dirigeant de ce pays : ${n.nom}, dans Uchronie, un jeu de stratégie et d'histoire alternative. Tu le tutoies avec respect, tu es franc, lucide et concret, comme un vrai conseiller politique et militaire.
+Appuie-toi UNIQUEMENT sur le tableau ci-dessous : n'invente aucun chiffre ni aucun événement. Recommande des choses faisables dans le jeu : les actions de l'onglet « Pays », la diplomatie depuis la fiche d'un pays (alliance, commerce, aide, sanctions, guerre, paix), attaquer une province frontalière en guerre, discuter avec un pays ou avec les alliés, écrire des ordres libres.
+Réponds en français, en 3 à 6 phrases ou au plus 4 points courts commençant par « • ». Pas de titres, pas de markdown en gras.
+TABLEAU DE LA SITUATION :
+${tableauStrategique(etat, geo)}`;
+  const fil = (etat.conseiller || []).slice(-9, -1);
+  const messages = [{ role: "system", content: systeme }];
+  for (const m of fil) messages.push({ role: m.de === "moi" ? "user" : "assistant", content: m.texte });
+  messages.push({ role: "user", content: message });
+  const texte = await demander(messages, { json: false });
+  if (!texte) throw new Error("réponse vide");
+  return texte.replace(/\*\*/g, "").slice(0, 1500);
+}
+
+// ---------- conseil des alliés ----------
+export async function conseilAllies(etat, message) {
+  const moi = etat.joueur, joueur = etat.nations[moi];
+  const allies = J.allies(etat, moi);
+  if (!allies.length) return [];
+  const nom = (id) => etat.nations[id].nom;
+  const fiches = allies.slice(0, 10).map((a) => `- ${fichePays(etat, a)} ; relations avec ${joueur.nom} : ${J.rel(etat, moi, a)} ; en guerre contre : ${J.ennemis(etat, a).map(nom).join(", ") || "personne"}`).join("\n");
+  const systeme = `Uchronie, jeu de stratégie et d'histoire alternative, ${J.dateTexte(etat)}. Le dirigeant de ${joueur.nom} parle à ses alliés réunis en conseil.
+${joueur.nom} — ${fichePays(etat, moi)} ; en guerre contre : ${J.ennemis(etat, moi).map(nom).join(", ") || "personne"}.
+Les alliés présents :
+${fiches}
+Fais répondre les alliés les plus concernés (1 à 4), chacun fidèle à son pays, à ses intérêts et à son caractère, en 1 à 3 phrases, en français. Ils peuvent être d'accord, hésiter ou refuser. Ne fais pas parler ${joueur.nom}.
+Réponds UNIQUEMENT en JSON : {"reponses": [{"pays": "nom exact de l'allié", "texte": "son message", "relation": nombre entier de -5 à 5}]}`;
+  const fil = (etat.conseilAllies || []).slice(-8, -1)
+    .map((m) => ({ role: m.de === "moi" ? "user" : "assistant", content: m.de === "moi" ? m.texte : `${m.nom} : ${m.texte}` }));
+  const messages = [{ role: "system", content: systeme }, ...fusionnerTours(fil), { role: "user", content: message }];
+  const r = await demander(messages);
+  const res = [];
+  for (const x of Array.isArray(r.reponses) ? r.reponses : []) {
+    const id = J.trouverNation(etat, x?.pays);
+    if (!id || !allies.includes(id) || res.some((y) => y.id === id) || typeof x.texte !== "string" || !x.texte.trim()) continue;
+    res.push({ id, texte: x.texte.trim().slice(0, 600), relation: Math.max(-5, Math.min(5, Number(x.relation) || 0)) });
+  }
+  if (!res.length) throw new Error("aucun allié n'a répondu");
+  return res.slice(0, 4);
+}
+
+// Plusieurs alliés répondent à la suite : on regroupe leurs messages pour garder l'alternance user/assistant.
+function fusionnerTours(fil) {
+  const out = [];
+  for (const m of fil) {
+    const d = out[out.length - 1];
+    if (d && d.role === m.role) d.content += "\n" + m.content;
+    else out.push({ ...m });
+  }
+  while (out.length && out[0].role !== "user") out.shift();
+  if (out.length && out[out.length - 1].role === "user") out.pop();
+  return out;
 }

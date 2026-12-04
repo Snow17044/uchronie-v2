@@ -37,7 +37,6 @@ async function demarrer() {
   $("#b-continuer").onclick = () => charger(sauvegardes().auto);
   $("#b-charger").onclick = fenetreSauvegardes;
   $("#b-ia").onclick = fenetreIA;
-  $("#b-ia-jeu").onclick = fenetreIA;
   etiquetteIA();
   brancherJeu();
 }
@@ -121,8 +120,6 @@ function couleurs() {
       if (J.sontAllies(etat, moi, p.owner)) return "#4f73a3";
       return echelle.relation(J.rel(etat, moi, p.owner));
     }
-    if (mode === "richesse") return echelle.richesse(Math.max(1, n.pib / Math.max(n.pop, 0.01)));
-    if (mode === "armee") return echelle.armee(n.armee);
     return n.couleur;
   };
 }
@@ -130,8 +127,6 @@ function couleurs() {
 const LEGENDES = {
   politique: "",
   relations: [["#c08a4a", "Ton pays"], ["#4f73a3", "Alliés"], ["#5f9068", "Amis"], ["#566270", "Neutres"], ["#a04a42", "Hostiles"], ["#7a2630", "En guerre"]].map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join(""),
-  richesse: `<span><i style="background:${echelle.richesse(1)}"></i>Pauvre</span><span><i style="background:${echelle.richesse(10)}"></i>Moyen</span><span><i style="background:${echelle.richesse(100)}"></i>Riche par habitant</span>`,
-  armee: `<span><i style="background:${echelle.armee(10)}"></i>Petite armée</span><span><i style="background:${echelle.armee(300)}"></i>Moyenne</span><span><i style="background:${echelle.armee(2000)}"></i>Immense</span>`,
 };
 
 // ---------- panneau ----------
@@ -159,9 +154,102 @@ function rafraichir() {
   const c = $("#contenu-onglet");
   if (choixPays) c.innerHTML = selection == null ? aideChoix() : fiche(etat.provinces[selection].owner, true);
   else if (onglet === "nation") c.innerHTML = moi?.vivante ? ongletNation(moi) : finDePartie();
+  else if (onglet === "conseiller") c.innerHTML = moi?.vivante ? ongletConseiller() : finDePartie();
+  else if (onglet === "allies") c.innerHTML = moi?.vivante ? ongletAllies() : finDePartie();
   else if (onglet === "fiche") c.innerHTML = selection == null ? `<p class="petit">Clique sur un pays de la carte pour voir sa fiche, discuter avec lui ou l'attaquer.</p>` : fiche(etat.provinces[selection].owner, false);
   else c.innerHTML = journal();
   const bulles = c.querySelector(".bulles");
+  if (bulles) bulles.scrollTop = bulles.scrollHeight;
+}
+
+// ---------- conseiller ----------
+const bulle = (m) => `<div class="bulle ${m.de === "moi" ? "moi" : "eux"}">${m.nom ? `<b class="qui">${echapper(m.nom)}</b>` : ""}${echapper(m.texte)}</div>`;
+
+function ongletConseiller() {
+  const fil = etat.conseiller || [];
+  return `<div class="entete"><h2>Ton conseiller</h2></div>
+    <p class="petit">${IA.active() ? "Il connaît toute la situation : pose-lui n'importe quelle question." : `Sans IA, il donne une analyse simple. <button class="lien" data-ia>Activer l'IA</button> pour discuter vraiment.`}</p>
+    <div class="chat">
+      <div class="bulles">${fil.length ? fil.map(bulle).join("") : `<div class="bulle eux">${echapper(Conteur.conseilHorsLigne(etat, geo))}</div>`}</div>
+      <form class="chat-ligne" data-conseil><input type="text" name="m" placeholder="Que dois-je faire ce tour-ci ?" autocomplete="off"><button>Demander</button></form>
+    </div>
+    <div class="actions-rapides">
+      <button data-question="Fais-moi un point de situation et donne-moi tes 3 priorités pour ce tour.">Point de situation</button>
+      <button data-question="Qui sont nos menaces les plus dangereuses, et comment s'en protéger ?">Menaces</button>
+      <button data-question="Avec quels pays devrais-je m'allier, et pourquoi ?">Alliances</button>
+    </div>`;
+}
+
+async function demanderConseiller(msg) {
+  const fil = (etat.conseiller ||= []);
+  fil.push({ de: "moi", texte: msg });
+  occupe = true;
+  rafraichir();
+  attente();
+  let texte = null;
+  if (IA.active()) {
+    try { texte = await IA.conseiller(etat, geo, msg); }
+    catch (err) { avertirIA(err); }
+  }
+  if (!texte) {
+    await new Promise((ok) => setTimeout(ok, 400));
+    texte = Conteur.conseilHorsLigne(etat, geo);
+  }
+  fil.push({ de: "eux", texte });
+  if (fil.length > 40) fil.splice(0, fil.length - 40);
+  occupe = false;
+  rafraichir();
+}
+
+// ---------- alliés ----------
+function ongletAllies() {
+  const moi = etat.joueur;
+  const al = J.allies(etat, moi).map((id) => etat.nations[id]);
+  if (!al.length) {
+    const amis = Object.values(etat.nations).filter((n) => n.vivante && n.id !== moi && !J.enGuerre(etat, moi, n.id))
+      .sort((a, b) => J.rel(etat, moi, b.id) - J.rel(etat, moi, a.id)).slice(0, 6);
+    return `<div class="entete"><h2>Tes alliés</h2></div>
+      <p>Tu n'as aucun allié pour l'instant. Ces pays t'apprécient : ouvre leur fiche pour leur proposer une alliance.</p>
+      <ul class="liste">${amis.map((n) => ligneNation(n, `<span class="tag">+${J.rel(etat, moi, n.id)}</span>`)).join("")}</ul>`;
+  }
+  const fil = etat.conseilAllies || [];
+  return `<div class="entete"><h2>Conseil des alliés</h2></div>
+    <p class="petit">Parle à tous tes alliés à la fois. Pour négocier un accord avec un seul pays, ouvre sa fiche.</p>
+    <div class="chat">
+      <div class="bulles">${fil.map(bulle).join("") || `<p class="petit">Demande-leur leur avis, propose une stratégie commune, appelle-les à l'aide…</p>`}</div>
+      <form class="chat-ligne" data-allies><input type="text" name="m" placeholder="Message à tous tes alliés…" autocomplete="off"><button>Envoyer</button></form>
+    </div>
+    <h3>Tes alliés (${al.length})</h3>
+    <div class="puces">${al.map((n) => `<button class="puce" data-voir="${echapper(n.id)}" title="Relations ${J.rel(etat, moi, n.id)}"><i style="background:${n.couleur}"></i>${echapper(n.nom)}</button>`).join("")}</div>`;
+}
+
+async function parlerAuxAllies(msg) {
+  const fil = (etat.conseilAllies ||= []);
+  fil.push({ de: "moi", texte: msg });
+  occupe = true;
+  rafraichir();
+  attente();
+  let reps = null;
+  if (IA.active()) {
+    try { reps = await IA.conseilAllies(etat, msg); }
+    catch (err) { avertirIA(err); }
+  }
+  if (!reps) {
+    await new Promise((ok) => setTimeout(ok, 500));
+    reps = Conteur.alliesHorsLigne(etat, msg);
+  }
+  for (const r of reps) {
+    fil.push({ de: "eux", nom: etat.nations[r.id].nom, texte: r.texte });
+    if (r.relation) J.changerRel(etat, etat.joueur, r.id, r.relation);
+  }
+  if (fil.length > 60) fil.splice(0, fil.length - 60);
+  occupe = false;
+  rafraichir();
+}
+
+function attente() {
+  const bulles = $(".bulles");
+  bulles?.insertAdjacentHTML("beforeend", `<div class="bulle eux"><span class="attente"></span>…</div>`);
   if (bulles) bulles.scrollTop = bulles.scrollHeight;
 }
 
@@ -209,9 +297,9 @@ function ongletNation(n) {
     ${en.length ? `<h3>En guerre contre</h3><ul class="liste">${en.map((x) => ligneNation(x, `<span class="tag guerre">guerre</span>`)).join("")}</ul>` : ""}
     ${occ.length ? `<h3>Territoires occupés par l'ennemi</h3><ul class="liste">${occ.map((p) => `<li data-province="${p.i}">${echapper(p.nom)} <span class="tag guerre">${p.occ.niveau} % ${echapper(etat.nations[p.occ.par]?.nom)}</span></li>`).join("")}</ul>` : ""}
     <h3>Alliés</h3>
-    ${al.length ? `<ul class="liste">${al.map((x) => ligneNation(x, `<span class="tag allie">allié</span>`)).join("")}</ul>` : `<p class="petit">Aucun allié. Clique sur un pays pour lui proposer une alliance.</p>`}
-    <h3>Territoires (${prov.length})</h3>
-    <ul class="liste">${prov.map((p) => `<li data-province="${p.i}">${echapper(p.nom)}${p.origine && J.nomFr(p.origine) !== n.nom && p.nom !== n.nom ? ` <span class="tag">conquis</span>` : ""}</li>`).join("")}</ul>`;
+    ${al.length ? `<p class="petit">${al.map((x) => echapper(x.nom)).join(", ")}. Parle-leur dans l'onglet « Alliés ».</p>` : `<p class="petit">Aucun allié. Clique sur un pays pour lui proposer une alliance.</p>`}
+    ${prov.length > 1 ? `<h3>Territoires (${prov.length})</h3>
+    <ul class="liste">${prov.filter((p) => p.nom !== n.nom).map((p) => `<li data-province="${p.i}">${echapper(p.nom)}${p.origine && J.nomFr(p.origine) !== n.nom ? ` <span class="tag">conquis</span>` : ""}</li>`).join("")}</ul>` : ""}`;
 }
 
 function fiche(id, pourChoisir) {
@@ -282,8 +370,10 @@ function brancherJeu() {
   $("#b-menu").onclick = () => { sauver("auto"); location.reload(); };
   $("#fichier").onchange = importer;
   $("#contenu-onglet").addEventListener("click", (e) => {
-    const t = e.target.closest("[data-agir],[data-proposer],[data-attaquer],[data-choisir],[data-voir],[data-province],#b-autre-pays");
+    const t = e.target.closest("[data-agir],[data-proposer],[data-attaquer],[data-choisir],[data-voir],[data-province],[data-question],[data-ia],#b-autre-pays");
     if (!t) return;
+    if (t.dataset.ia != null) return fenetreIA();
+    if (t.dataset.question) { if (!occupe) demanderConseiller(t.dataset.question); return; }
     if (t.id === "b-autre-pays") { etat.joueur = null; lancer(etat); return; }
     if (t.dataset.choisir) return choisirPays(t.dataset.choisir);
     if (t.dataset.voir) {
@@ -308,11 +398,13 @@ function brancherJeu() {
   });
   $("#contenu-onglet").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const f = e.target.closest("[data-chat]");
+    const f = e.target.closest("[data-chat],[data-conseil],[data-allies]");
     if (!f) return;
     const msg = f.m.value.trim();
     if (!msg || occupe) return;
-    await envoyerMessage(f.dataset.chat, msg);
+    if (f.dataset.chat) await envoyerMessage(f.dataset.chat, msg);
+    else if (f.dataset.conseil != null) await demanderConseiller(msg);
+    else await parlerAuxAllies(msg);
   });
 }
 
@@ -485,9 +577,7 @@ async function importer(e) {
 
 // ---------- intelligence artificielle ----------
 function etiquetteIA() {
-  const on = IA.active();
-  $("#b-ia").textContent = on ? "IA : activée" : "Activer l'IA";
-  $("#b-ia-jeu").textContent = on ? "IA" : "IA (off)";
+  $("#b-ia").textContent = IA.active() ? "IA : activée" : "Activer l'IA";
 }
 
 let dernierAvertissement = 0;
@@ -500,38 +590,30 @@ function avertirIA(err) {
 function fenetreIA() {
   const c = IA.cles();
   ouvrir(`<h2>Intelligence artificielle</h2>
-    <p>Avec l'IA, les pays te répondent vraiment, tes ordres écrits sont compris et chaque tour est raconté. Tout est gratuit. Si une IA est à sa limite du jour, le jeu passe à la suivante, puis au conteur intégré.</p>
+    <p>Avec l'IA de Syrius, les pays et tes alliés te répondent vraiment, ton conseiller analyse la situation, tes ordres écrits sont compris et chaque tour est raconté. Syrius utilise toutes ses IA gratuites (Groq, OpenRouter, Mistral, Gemini…) sans jamais montrer leurs clés.</p>
     <form id="f-ia">
       <div class="champ">
-        <label for="ia-syrius">Syrius <small class="petit">— utilise les IA de Syrius (Groq, OpenRouter…) sans montrer leurs clés. ${IA.syriusBranche() && !c.syrius ? "Déjà branché pour tout le monde." : "Colle ici une clé « site » créée dans Syrius."}</small></label>
-        <div class="chat-ligne"><input type="password" id="ia-syrius" name="syrius" value="${echapper(c.syrius || "")}" autocomplete="off" spellcheck="false" placeholder="${IA.syriusBranche() && !c.syrius ? "Rien à faire" : "sk_syr_…"}"><button type="button" data-tester="syrius">Tester</button></div>
-        <small class="petit" id="etat-syrius"></small>
+        <label for="ia-syrius">Clé « site » de Syrius</label>
+        <div class="chat-ligne"><input type="password" id="ia-syrius" name="syrius" value="${echapper(c.syrius || "")}" autocomplete="off" spellcheck="false" placeholder="sk_syr_…"><button type="button" id="ia-tester">Tester</button></div>
+        <small class="petit" id="etat-syrius">${c.syrius ? "Clé enregistrée." : ""}</small>
       </div>
-      <h3>Tes propres clés (facultatif)</h3>
-      ${IA.FOURNISSEURS.map((f) => `<div class="champ">
-        <label for="ia-${f.id}">${echapper(f.nom)} <small class="petit">— ${echapper(f.aide)} <a href="${f.lien}" target="_blank" rel="noopener">Obtenir une clé</a></small></label>
-        <div class="chat-ligne"><input type="password" id="ia-${f.id}" name="${f.id}" value="${echapper(c[f.id] || "")}" autocomplete="off" spellcheck="false" placeholder="Colle ta clé ici"><button type="button" data-tester="${f.id}">Tester</button></div>
-        <small class="petit" id="etat-${f.id}">${c[f.id] ? "Clé enregistrée." : ""}</small>
-      </div>`).join("")}
-      <p class="petit">Tes clés restent dans ce navigateur, sur ce PC : elles ne sont jamais mises dans le code du site. Pendant la partie, tes messages et la situation du jeu sont envoyés à l'IA choisie pour qu'elle réponde.</p>
+      <p class="petit">La clé reste dans ce navigateur, sur ce PC. Sans IA, ou si Syrius est à sa limite du jour, le conteur intégré prend le relais.</p>
       <div class="pied"><button type="button" data-fermer>Fermer</button><button class="principal">Enregistrer</button></div>
     </form>`);
   $("#f-ia").onsubmit = (e) => {
     e.preventDefault();
-    IA.enregistrerCles(Object.fromEntries(new FormData(e.target)));
+    IA.enregistrerCleSyrius($("#ia-syrius").value);
     etiquetteIA();
     fermer();
     toast(IA.active() ? "IA activée." : "IA désactivée : le conteur intégré reprend la main.");
+    rafraichir();
   };
-  $("#f-ia").onclick = async (e) => {
-    const b = e.target.closest("[data-tester]");
-    if (!b) return;
-    const id = b.dataset.tester, etatCle = $(`#etat-${id}`);
-    const cle = $(`#ia-${id}`).value.trim() || (id === "syrius" && IA.syriusBranche() ? undefined : "");
-    if (cle === "") { etatCle.textContent = "Colle d'abord une clé."; return; }
+  $("#ia-tester").onclick = async () => {
+    const cle = $("#ia-syrius").value.trim(), etatCle = $("#etat-syrius");
+    if (!cle) { etatCle.textContent = "Colle d'abord la clé."; return; }
     etatCle.textContent = "Test en cours…";
-    try { await IA.tester(id, cle); etatCle.textContent = "✓ La clé marche."; }
-    catch (err) { etatCle.textContent = `✗ ${err.name === "AbortError" ? "Pas de réponse." : err.message}`; }
+    try { await IA.tester(cle); etatCle.textContent = "✓ La clé marche."; }
+    catch (err) { etatCle.textContent = `✗ ${err.message}`; }
   };
 }
 

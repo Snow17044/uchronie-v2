@@ -344,6 +344,16 @@ export function proposer(etat, type, cible) {
   return { ok, msg };
 }
 
+// Pays qui touchent ce pays (frontières terrestres), sans doublon.
+export function voisinsDe(etat, geo, id) {
+  const v = new Set();
+  for (const p of provincesDe(etat, id)) for (const j of geo[p.i].voisins) {
+    const o = etat.provinces[j]?.owner;
+    if (o && o !== id && etat.nations[o]?.vivante) v.add(o);
+  }
+  return [...v];
+}
+
 // ---------- guerre ----------
 export function estFrontiere(etat, geo, i, id) {
   return geo[i].voisins.some((v) => etat.provinces[v].owner === id || etat.provinces[v].occ?.par === id);

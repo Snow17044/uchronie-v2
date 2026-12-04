@@ -113,3 +113,45 @@ export function repondre(etat, id, message) {
     return a(choisir(["Les mêmes sentiments nous animent.", "Puissent nos peuples rester proches.", "Nous apprécions ce geste."]), 4);
   return a(choisir(["Pouvez-vous préciser ce que vous proposez ? Paix, alliance, commerce, aide ?", "Nous attendons une proposition concrète.", "Votre message est flou. Que voulez-vous exactement ?"]), 0);
 }
+
+// ---------- conseiller (sans IA) ----------
+// Analyse la situation avec les règles du jeu et donne 3 à 5 priorités concrètes.
+export function conseilHorsLigne(etat, geo) {
+  const moi = etat.nations[etat.joueur];
+  if (!moi?.vivante) return "Il n'y a plus de pays à conseiller.";
+  const points = [];
+  const nom = (id) => etat.nations[id].nom;
+  const ens = J.ennemis(etat, moi.id);
+  for (const e of ens.slice(0, 2)) {
+    const rapport = J.puissance(moi) / Math.max(J.puissance(etat.nations[e]), 1);
+    const chance = Math.round(J.chancePaix(etat, moi.id, e) * 100);
+    points.push(rapport < 0.9
+      ? `${nom(e)} est plus fort que nous. Je proposerais la paix (chance ≈ ${chance} %) ou je recruterais avant de contre-attaquer.`
+      : `Contre ${nom(e)}, nous avons l'avantage : attaque ses provinces frontalières depuis sa fiche, puis négocie la paix quand l'occupation dépasse 60 %.`);
+  }
+  if (moi.stabilite < 40) points.push(`La stabilité est basse (${Math.round(moi.stabilite)}). Utilise « Stabiliser » avant qu'une révolte n'éclate.`);
+  if (moi.tresor < 0) points.push("Les caisses sont vides : évite de recruter, investis ou démobilise une partie de l'armée.");
+  const voisins = J.voisinsDe(etat, geo, moi.id).filter((v) => !ens.includes(v));
+  const menace = voisins.filter((v) => J.rel(etat, moi.id, v) < -30).sort((a, b) => J.puissance(etat.nations[b]) - J.puissance(etat.nations[a]))[0];
+  if (menace) points.push(`Méfie-toi de ${nom(menace)} (relations ${J.rel(etat, moi.id, menace)}). Garde une armée solide et cherche des alliés autour de lui.`);
+  const allies = J.allies(etat, moi.id);
+  if (allies.length < 2) {
+    const ami = Object.values(etat.nations).filter((n) => n.vivante && n.id !== moi.id && !allies.includes(n.id) && !ens.includes(n.id))
+      .sort((a, b) => J.rel(etat, moi.id, b.id) - J.rel(etat, moi.id, a.id))[0];
+    if (ami && J.rel(etat, moi.id, ami.id) > 20) points.push(`Nous avons peu d'alliés. ${ami.nom} nous apprécie (relations +${J.rel(etat, moi.id, ami.id)}) : propose-lui une alliance.`);
+  }
+  if (moi.tech < 55) points.push(`Notre technologie (${Math.round(moi.tech)}) est en retard : une action « Recherche » rendrait l'armée plus efficace.`);
+  if (points.length < 3 && moi.tresor > 0) points.push("L'économie est la base de tout : « Investir » augmente le PIB et donc le trésor des prochains tours.");
+  points.push(etat.actionsRestantes > 0
+    ? `Il te reste ${etat.actionsRestantes} action${etat.actionsRestantes > 1 ? "s" : ""} ce tour-ci.`
+    : "Tu as utilisé toutes tes actions : passe au tour suivant.");
+  return points.slice(0, 5).map((p) => "• " + p).join("\n");
+}
+
+// ---------- conseil des alliés (sans IA) ----------
+export function alliesHorsLigne(etat, message) {
+  return J.allies(etat, etat.joueur).slice(0, 3).map((id) => {
+    const r = repondre(etat, id, message);
+    return { id, texte: r.reponse };
+  });
+}
