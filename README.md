@@ -31,6 +31,7 @@ C'est un site statique, sans serveur ni base de données : il suffit de déposer
 - **Guerre** : l'occupation progresse province par province ; à la paix, les territoires occupés à 60 % ou plus sont cédés. Les alliés entrent en guerre, il y a des contre-attaques et des débarquements.
 - **Monde vivant** : les pays dirigés par l'ordinateur font la guerre et la paix, et le jeu génère des crises, des révoltes, des indépendances et des événements aléatoires.
 - **Nouvelle partie** : bouton sur l'accueil et en jeu ; la partie en cours est gardée dans « Partie précédente ».
+- **Journal** : l'onglet « Journal » résume chaque tour, avec tes décisions (et tes ordres) d'un côté et celles des autres pays de l'autre (guerres, paix, conquêtes, alliances, accords commerciaux, sanctions, armée, économie) ; « Tous les événements » garde le fil complet.
 - **Sauvegardes** : sauvegarde automatique, emplacements nommés, et export/import en fichier `.json`.
 - **Conseiller** (onglet « Conseiller ») : il connaît toute la situation (armées, guerres, voisins, alliés, trésor) et te conseille ; boutons « Point de situation », « Menaces », « Alliances ».
 - **Conseil des alliés** (onglet « Alliés ») : tu parles à tous tes alliés à la fois, les plus concernés répondent chacun avec leurs intérêts.

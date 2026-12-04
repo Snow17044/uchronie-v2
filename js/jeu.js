@@ -192,6 +192,13 @@ export function noter(etat, titre, texte, type = "info", nations = []) {
   if (etat.journal.length > 300) etat.journal.length = 300;
 }
 
+// Décisions des pays (et du joueur) pendant le tour, pour le résumé du journal.
+// poids : 3 = guerre, paix, conquête ; 2 = diplomatie ; 1 = gestion intérieure.
+export function decision(etat, id, texte, poids = 1) {
+  if (!id || etat.joueur === id) return;
+  (etat.decisionsTour ||= []).push({ id, texte, poids });
+}
+
 export function recalculer(etat) {
   for (const n of Object.values(etat.nations)) { n.pop = 0; n.pib = 0; }
   for (const pr of etat.provinces) {
@@ -264,6 +271,7 @@ export function declarerGuerre(etat, a, b, raison = "") {
   retirerAlliance(etat, a, b);
   etat.guerres.push({ a, b, debut: etat.tour });
   setRel(etat, a, b, -100);
+  decision(etat, a, `déclare la guerre à ${nb.nom}`, 3);
   noter(etat, `${na.nom} déclare la guerre à ${nb.nom}`, raison || `Les armées de ${na.nom} franchissent la frontière.`, "guerre", [a, b]);
   // Les alliés de la cible viennent l'aider (sauf s'ils sont aussi alliés de l'agresseur).
   for (const al of allies(etat, b)) {
@@ -272,6 +280,7 @@ export function declarerGuerre(etat, a, b, raison = "") {
     if (Math.random() < 0.7) {
       etat.guerres.push({ a: al, b: a, debut: etat.tour });
       setRel(etat, al, a, -90);
+      decision(etat, al, `entre en guerre contre ${na.nom} pour défendre ${nb.nom}`, 3);
       noter(etat, `${etat.nations[al].nom} entre en guerre`, `Fidèle à son alliance, ${etat.nations[al].nom} se range aux côtés de ${nb.nom}.`, "guerre", [al, a]);
     }
   }
@@ -290,6 +299,7 @@ export function faireLaPaix(etat, a, b, silencieux = false) {
     else pr.occ = null;
   }
   setRel(etat, a, b, -40);
+  decision(etat, etat.joueur === a ? b : a, `signe la paix avec ${etat.nations[etat.joueur === a ? a : b].nom}${cedees.length ? ` (cessions : ${cedees.join(", ")})` : ""}`, 3);
   recalculer(etat);
   if (!silencieux) noter(etat, `Paix entre ${etat.nations[a].nom} et ${etat.nations[b].nom}`,
     cedees.length ? `Le traité cède : ${cedees.join(", ")}.` : "Le traité rétablit les frontières d'avant-guerre.", "diplo", [a, b]);
@@ -413,6 +423,7 @@ export function attaquer(etat, geo, attaquant, i, parJoueur = false) {
     if (pr.occ && pr.occ.par === attaquant && pr.occ.niveau >= 100) {
       transferer(etat, pr, attaquant);
       msg += ` ${pr.nom} passe sous le contrôle de ${na.nom}.`;
+      decision(etat, attaquant, `s'empare de ${pr.nom}`, 3);
       noter(etat, `${na.nom} s'empare de ${pr.nom}`, `Après de durs combats, ${pr.nom} tombe aux mains de ${na.nom}.`, "guerre", [attaquant, def]);
       recalculer(etat);
     }
@@ -433,18 +444,46 @@ function transferer(etat, pr, vers) {
 }
 
 // ---------- tour ----------
-export function avancer(etat, geo, mois) {
+export function avancer(etat, geo, mois, ordres = "") {
   const evts = [];
+  const debut = dateTexte(etat);
+  const mesDecisions = [...etat.actionsDuTour];
+  etat.decisionsTour = [];
   for (let m = 0; m < mois; m++) {
     unMois(etat, geo, evts);
     etat.mois++;
     if (etat.mois > 11) { etat.mois = 0; etat.annee++; }
   }
+  resumerTour(etat, debut, mesDecisions, ordres);
   etat.tour++;
   etat.actionsRestantes = ACTIONS_PAR_TOUR;
   etat.actionsDuTour = [];
   recalculer(etat);
   return evts;
+}
+
+// Résumé du tour pour le journal : mes décisions et celles des autres pays.
+function resumerTour(etat, debut, mesDecisions, ordres) {
+  const groupes = new Map();
+  for (const d of etat.decisionsTour || []) {
+    const n = etat.nations[d.id];
+    if (!n) continue;
+    const k = d.id + "|" + d.texte;
+    const g = groupes.get(k) || { id: d.id, nom: n.nom, texte: d.texte, poids: d.poids, fois: 0, pib: n.pib };
+    g.fois++;
+    groupes.set(k, g);
+  }
+  const monde = [...groupes.values()]
+    .sort((a, b) => b.poids - a.poids || b.pib - a.pib)
+    .slice(0, 40)
+    .map(({ id, nom, texte, poids, fois }) => ({ id, nom, texte: fois > 1 && poids === 1 ? `${texte} (${fois} fois)` : texte, poids }));
+  const qui = etat.patron ? etat.patron.nom : etat.nations[etat.joueur]?.nom;
+  (etat.resumes ||= []).unshift({
+    tour: etat.tour, debut, fin: dateTexte(etat), qui: qui || "",
+    ordres: String(ordres || "").slice(0, 400), moi: mesDecisions, monde,
+  });
+  if (etat.resumes.length > 80) etat.resumes.length = 80;
+  etat.decisionsTour = [];
 }
 
 function unMois(etat, geo, evts) {
@@ -500,8 +539,39 @@ function cerveau(etat, geo, n, evts) {
   }
   // Gestion
   if (n.tresor > n.pib * 0.08 && Math.random() < 0.3) {
-    if (ens.length || n.stabilite > 60 && Math.random() < 0.4) { n.armee += Math.round(n.armee * 0.03 + 2); n.tresor -= n.armee * 0.004; }
-    else { for (const p of provincesDe(etat, n.id)) p.pib *= 1.004; n.tresor *= 0.9; }
+    if (ens.length || n.stabilite > 60 && Math.random() < 0.4) { n.armee += Math.round(n.armee * 0.03 + 2); n.tresor -= n.armee * 0.004; if (n.pib > 250) decision(etat, n.id, "renforce son armée"); }
+    else { for (const p of provincesDe(etat, n.id)) p.pib *= 1.004; n.tresor *= 0.9; if (n.pib > 250) decision(etat, n.id, "investit dans son économie"); }
+  }
+  // Diplomatie entre pays dirigés par l'ordinateur (de temps en temps).
+  if (Math.random() < 0.03) {
+    // Partenaires possibles : pays avec qui les relations sont nettement bonnes ou mauvaises.
+    const autres = [];
+    for (const [k, v] of Object.entries(etat.relations)) {
+      if (Math.abs(v) <= 20) continue;
+      const [x, y] = k.split("|");
+      const o = x === n.id ? y : y === n.id ? x : null;
+      if (o && etat.nations[o]?.vivante) autres.push(etat.nations[o]);
+    }
+    const c = autres[Math.floor(Math.random() * autres.length)];
+    const r = c && rel(etat, n.id, c.id);
+    if (c && !enGuerre(etat, n.id, c.id)) {
+      if (r > 55 && c.id !== etat.joueur && !sontAllies(etat, n.id, c.id) && !ens.length && Math.random() < 0.25) {
+        ajouterAlliance(etat, n.id, c.id); changerRel(etat, n.id, c.id, 10);
+        decision(etat, n.id, `s'allie avec ${c.nom}`, 2);
+        noter(etat, `Alliance ${n.nom} – ${c.nom}`, "Un nouveau pacte de défense est signé.", "diplo", [n.id, c.id]);
+      } else if (r > 20) {
+        changerRel(etat, n.id, c.id, 4);
+        for (const p of provincesDe(etat, n.id)) p.pib *= 1.002;
+        for (const p of provincesDe(etat, c.id)) p.pib *= 1.002;
+        decision(etat, n.id, `signe un accord commercial avec ${c.nom}`, 2);
+        if (c.id === etat.joueur) noter(etat, `${n.nom} commerce avec toi`, `${n.nom} signe un accord commercial avec ton pays.`, "diplo", [n.id, c.id]);
+      } else if (r < -45) {
+        changerRel(etat, n.id, c.id, -5);
+        for (const p of provincesDe(etat, c.id)) p.pib *= 0.997;
+        decision(etat, n.id, `impose des sanctions à ${c.nom}`, 2);
+        if (c.id === etat.joueur) noter(etat, `${n.nom} te sanctionne`, `${n.nom} impose des sanctions économiques à ton pays.`, "diplo", [n.id, c.id]);
+      }
+    }
   }
   // Agression opportuniste (rare).
   if (!ens.length && n.stabilite > 40 && Math.random() < 0.0025) {
@@ -534,6 +604,7 @@ function revolte(etat, n, evts) {
   setRel(etat, id, n.id, -70);
   n.stabilite += 12;
   const t = `Profitant du chaos en ${n.nom}, ${p.nom} proclame son indépendance.`;
+  decision(etat, id, `proclame son indépendance face à ${n.nom}`, 3);
   noter(etat, `Indépendance : ${p.nom}`, t, "crise", [n.id, id]);
   evts.push({ titre: `Indépendance : ${p.nom}`, texte: t, type: "crise" });
 }

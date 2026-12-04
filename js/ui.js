@@ -13,6 +13,7 @@ const echapper = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp
 const nombre = (x, d = 0) => Number(x).toLocaleString("fr-FR", { maximumFractionDigits: d });
 
 let geo = null, carte = null, etat = null;
+let journalVue = "resume";
 let mode = "politique", onglet = "nation", selection = null, choixPays = false, occupe = false;
 
 // ---------- démarrage ----------
@@ -433,7 +434,7 @@ async function finDuTourPatron() {
     const messagesOrdres = ordres ? P.ordresPatron(etat, ordres) : [];
     const actions = [...etat.actionsDuTour];
     const avant = { argent: etat.patron.argent };
-    const evts = J.avancer(etat, geo, mois);
+    const evts = J.avancer(etat, geo, mois, ordres);
     const d = $("#date");
     d.classList.remove("tourne"); void d.offsetWidth; d.classList.add("tourne");
     let { titre, recit } = P.chroniquePatron(etat, evts, actions, avant);
@@ -550,9 +551,35 @@ function fiche(id, pourChoisir) {
 }
 
 function journal() {
-  if (!etat.journal.length) return `<p class="petit">Rien encore.</p>`;
-  return `<ul class="journal">${etat.journal.slice(0, 150).map((j) =>
+  const choix = `<div class="vues-journal" role="tablist">
+      <button data-jvue="resume" class="${journalVue === "resume" ? "actif" : ""}">Résumé des tours</button>
+      <button data-jvue="tout" class="${journalVue === "tout" ? "actif" : ""}">Tous les événements</button>
+    </div>`;
+  if (journalVue === "resume") return choix + resumesTours();
+  if (!etat.journal.length) return choix + `<p class="petit">Rien encore.</p>`;
+  return choix + `<ul class="journal">${etat.journal.slice(0, 150).map((j) =>
     `<li class="${j.type}"><small>${echapper(j.date)}</small><strong>${echapper(j.titre)}</strong>${j.texte ? `<p>${echapper(j.texte)}</p>` : ""}</li>`).join("")}</ul>`;
+}
+
+function resumesTours() {
+  const l = etat.resumes || [];
+  if (!l.length) return `<p class="petit">Le résumé apparaît après ton premier tour : tes décisions d'un côté, celles des autres pays de l'autre.</p>`;
+  const icone = { 3: "guerre", 2: "diplo", 1: "" };
+  return l.map((r) => {
+    const periode = r.debut === r.fin ? r.debut : `${r.debut} → ${r.fin}`;
+    const moi = r.moi.length ? `<ul class="decisions">${r.moi.map((x) => `<li>${echapper(x)}</li>`).join("")}</ul>` : `<p class="petit">Aucune décision.</p>`;
+    const monde = r.monde.length
+      ? `<ul class="decisions">${r.monde.map((d) => `<li class="${icone[d.poids] || ""}"><b data-voir="${echapper(d.id)}">${echapper(d.nom)}</b> ${echapper(d.texte)}</li>`).join("")}</ul>`
+      : `<p class="petit">Les autres pays n'ont rien décidé d'important.</p>`;
+    return `<section class="resume-tour">
+      <header><strong>Tour ${r.tour}</strong><small>${echapper(periode)}</small></header>
+      <h4>${r.qui ? `Tes décisions (${echapper(r.qui)})` : "Tes décisions"}</h4>
+      ${r.ordres ? `<p class="ordres-cites">« ${echapper(r.ordres)} »</p>` : ""}
+      ${moi}
+      <h4>Les autres pays</h4>
+      ${monde}
+    </section>`;
+  }).join("");
 }
 
 function finDePartie() {
@@ -575,11 +602,12 @@ function brancherJeu() {
   };
   $("#fichier").onchange = importer;
   $("#contenu-onglet").addEventListener("click", (e) => {
-    const t = e.target.closest("[data-agir],[data-proposer],[data-attaquer],[data-choisir],[data-voir],[data-province],[data-question],[data-ia],[data-org-creer],[data-org-dev],[data-org-fin],[data-patron],[data-fil-ouvrir],[data-fil-dev],[data-fil-fin],[data-fil-pouvoir],#b-autre-pays");
+    const t = e.target.closest("[data-agir],[data-proposer],[data-attaquer],[data-choisir],[data-voir],[data-province],[data-question],[data-ia],[data-org-creer],[data-org-dev],[data-org-fin],[data-patron],[data-fil-ouvrir],[data-fil-dev],[data-fil-fin],[data-fil-pouvoir],[data-jvue],#b-autre-pays");
     if (!t) return;
     if (t.dataset.ia != null) return fenetreIA();
     if (t.dataset.orgCreer != null) return fenetreOrganisation(t.dataset.orgCreer || etat.joueur);
     if (t.dataset.patron != null) return fenetrePatron();
+    if (t.dataset.jvue) { journalVue = t.dataset.jvue; rafraichir(); return; }
     if (t.dataset.filOuvrir != null) {
       if (!t.dataset.filOuvrir) return fenetreFiliale();
       const r = P.ouvrirFiliale(etat, t.dataset.filOuvrir); toast(r.msg, !r.ok); rafraichir(); return;
@@ -704,7 +732,7 @@ async function finDuTour() {
     const moi = etat.nations[etat.joueur];
     const avant = { pib: moi.pib, stabilite: moi.stabilite };
     b.innerHTML = `<span class="attente"></span>Le temps passe…`;
-    const evts = J.avancer(etat, geo, mois);
+    const evts = J.avancer(etat, geo, mois, ordres);
     const d = $("#date");
     d.classList.remove("tourne"); void d.offsetWidth; d.classList.add("tourne");
     let { titre, recit } = Conteur.chronique(etat, evts, actions, messagesOrdres, avant);
