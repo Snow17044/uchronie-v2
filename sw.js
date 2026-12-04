@@ -1,5 +1,5 @@
 // Garde le jeu en mémoire pour qu'il marche aussi sans Internet une fois installé.
-const VERSION = "uchronie-v2-9";
+const VERSION = "uchronie-v2-10";
 const FICHIERS = [
   "./", "index.html", "style.css", "manifest.webmanifest",
   "js/ui.js", "js/jeu.js", "js/carte.js", "js/donnees.js", "js/conteur.js", "js/ia.js", "js/organisations.js", "js/patron.js", "js/installer.js",

@@ -92,11 +92,23 @@ export async function repondre(etat, id, message) {
   const provinces = J.provincesDe(etat, id).map((p) => p.nom).filter((nom) => nom !== n.nom).slice(0, 12);
   const allies = J.allies(etat, id).map((a) => etat.nations[a].nom).slice(0, 8);
   const fil = (etat.discussions[id] || []).slice(-10, -1); // sans le dernier message (envoyé à part)
+  const nomDe = (x) => etat.nations[x]?.nom;
+  const sesGuerres = J.ennemis(etat, id).map(nomDe).filter(Boolean);
+  const amisJoueur = J.allies(etat, moi).slice(0, 6).map((a) => `${nomDe(a)} (${J.rel(etat, id, a)})`);
+  const ennemisJoueur = J.ennemis(etat, moi).map((a) => `${nomDe(a)} (${J.rel(etat, id, a)})`);
+  const memoire = etat.journal.filter((j) => j.nations?.includes(id) && j.nations?.includes(moi) && j.type !== "recit").slice(0, 6).map((j) => `${j.date} : ${j.titre}`);
+  const recentes = (etat.resumes?.[0]?.monde || []).filter((d) => d.id === id).slice(0, 4).map((d) => d.texte);
+  const chezToi = (etat.organisations || []).filter((o) => o.pays === id && !["milice", "espions"].includes(o.type)).map((o) => `${O.TYPES_ORG[o.type].nom.toLowerCase()} « ${o.nom} »`);
 
   const systeme = `Tu joues le gouvernement de ce pays : ${n.nom}, dans Uchronie, un jeu de stratégie et d'histoire alternative. Nous sommes en ${J.dateTexte(etat)}.
 Tu parles au dirigeant de ce pays : ${joueur.nom}. Reste dans ton rôle de chef d'État ou de diplomate : réaliste, fidèle aux intérêts, à l'histoire et au caractère de ton pays, en français, en 1 à 4 phrases.
-Ton pays — ${fichePays(etat, id)}. Tes alliés : ${allies.join(", ") || "aucun"}.
+Ton pays — ${fichePays(etat, id)}. Tes alliés : ${allies.join(", ") || "aucun"}. Tes guerres : ${sesGuerres.join(", ") || "aucune"}.
+Ce que ton pays a fait récemment : ${recentes.join(" ; ") || "rien de notable"}.
 Ton interlocuteur — ${fichePays(etat, moi)}.
+Ses alliés (et tes relations avec eux) : ${amisJoueur.join(", ") || "aucun"}. Ses ennemis : ${ennemisJoueur.join(", ") || "aucun"}.
+${chezToi.length ? `Il a implanté chez toi : ${chezToi.join(", ")}.` : ""}
+Ce qui s'est passé entre vous (mémoire) : ${memoire.join(" ; ") || "rien encore"}.
+Caractère : parle avec le ton, les priorités et les lignes rouges réelles de ton pays (régime, dirigeants, rivalités et amitiés historiques), adaptés à cette histoire. Reste cohérent avec tes réponses précédentes et avec la mémoire ci-dessus. Marchande : tu peux poser des conditions ou demander une contrepartie avant d'accepter.
 ${situation(etat, moi, id)} ${fort ? "Il est bien plus puissant que toi." : faible ? "Tu es bien plus puissant que lui." : "Vos forces sont comparables."}
 ${dejaAccord ? "Vous avez DÉJÀ conclu un accord ce tour-ci : n'en accepte aucun autre (accord = null)." : "Tu peux conclure au plus un accord, seulement si c'est vraiment dans ton intérêt."}
 Accords possibles : "paix" (seulement si vous êtes en guerre), "alliance" (pas en guerre, relations bonnes), "commerce" (pas en guerre), "aide" (tu lui verses de l'argent, "montant" en Md$, au plus 15 % de ton trésor), "cession" (tu lui cèdes une de tes provinces, "province" parmi : ${provinces.join(", ") || "aucune"} — très rare), "guerre" (tu lui déclares la guerre, seulement s'il te menace gravement et que les relations sont très mauvaises).
@@ -289,4 +301,76 @@ Résumé factuel du tour : ${brouillon}`;
   const titre = String(r.titre || "").trim(), recit = String(r.recit || "").trim();
   if (!titre || recit.length < 80) throw new Error("récit trop court");
   return { titre: titre.slice(0, 90), recit };
+}
+
+// ---------- le monde réagit (une fois par tour) ----------
+// L'IA propose 0 à 2 réactions des autres pays ; les règles du jeu les vérifient et en limitent les effets.
+const TYPES_REACTION = ["relations", "alliance", "rupture", "sanctions", "aide", "guerre", "interieur"];
+export async function reactionsMonde(etat, evts, decisions, ordres) {
+  const moi = etat.joueur;
+  const nomDe = (x) => etat.nations[x]?.nom;
+  const qui = etat.patron ? `${etat.patron.nom} (${P.METIERS[etat.patron.type].nom.toLowerCase()} sans pays, implantée en ${etat.patron.filiales.map((f) => nomDe(f.pays)).join(", ") || "nulle part"})` : nomDe(moi);
+  const grands = Object.values(etat.nations).filter((n) => n.vivante).sort((a, b) => b.pib - a.pib).slice(0, 14).map((n) => n.nom);
+  const rels = moi ? Object.values(etat.nations).filter((n) => n.vivante && n.id !== moi && Math.abs(J.rel(etat, moi, n.id)) >= 25)
+    .sort((a, b) => Math.abs(J.rel(etat, moi, b.id)) - Math.abs(J.rel(etat, moi, a.id))).slice(0, 10).map((n) => `${n.nom} ${J.rel(etat, moi, n.id)}`) : [];
+  const guerres = etat.guerres.slice(0, 8).map((g) => `${nomDe(g.a)} contre ${nomDe(g.b)}`);
+  const monde = (etat.resumes?.[0]?.monde || []).filter((d) => d.poids >= 2).slice(0, 8).map((d) => `${d.nom} ${d.texte}`);
+  const systeme = `Tu es le moteur de l'Histoire d'Uchronie, un jeu de stratégie et d'histoire alternative (${J.dateTexte(etat)}). Le joueur dirige : ${qui}.
+Décide 0, 1 ou 2 réactions crédibles des AUTRES pays (jamais le joueur) à ce qui vient de se passer : décisions du joueur, guerres, événements. Pense comme un vrai analyste géopolitique : intérêts, alliances, rivalités historiques. Ne réagis que si c'est logique ; une liste vide est acceptable.
+Types : "relations" (le pays change d'attitude envers "cible", "delta" de -20 à 20), "alliance" (avec "cible", entre pays amis), "rupture" (fin d'alliance avec "cible"), "sanctions" (contre "cible"), "aide" (le pays envoie "delta" Md$ à "cible"), "guerre" (contre "cible", très rare, seulement entre ennemis jurés), "interieur" (crise ou réforme dans le pays, "delta" de stabilité de -8 à 8).
+Utilise les noms de pays exacts, en français, tels qu'écrits ci-dessous.
+Réponds UNIQUEMENT en JSON : {"reactions": [{"pays": "...", "type": "...", "cible": "...", "delta": 0, "titre": "titre court", "texte": "une ou deux phrases"}]}`;
+  const faits = `Décisions du joueur ce tour : ${decisions.length ? decisions.join(" ; ") : "aucune"}.
+Ordres écrits du joueur : ${ordres || "aucun"}.
+Relations des autres pays avec le joueur : ${rels.join(", ") || "rien de marquant"}.
+Guerres en cours : ${guerres.join(" ; ") || "aucune"}.
+Décisions des autres pays : ${monde.join(" ; ") || "rien de notable"}.
+Événements : ${evts.slice(0, 8).map((e) => e.titre).join(" ; ") || "aucun"}.
+Grandes puissances : ${grands.join(", ")}.`;
+  const r = await demander([{ role: "system", content: systeme }, { role: "user", content: faits }]);
+  const appliquees = [];
+  for (const x of (Array.isArray(r.reactions) ? r.reactions : []).slice(0, 2)) {
+    const a = J.trouverNation(etat, x?.pays), b = J.trouverNation(etat, x?.cible);
+    const type = String(x?.type || "").toLowerCase();
+    if (!a || a === moi || !etat.nations[a]?.vivante || !TYPES_REACTION.includes(type)) continue;
+    const na = etat.nations[a];
+    const d = Number(x.delta) || 0;
+    const rab = b ? J.rel(etat, a, b) : 0;
+    let poids = 2, ok = true;
+    if (type !== "interieur" && (!b || a === b || !etat.nations[b]?.vivante)) continue;
+    switch (type) {
+      case "relations": J.changerRel(etat, a, b, Math.max(-20, Math.min(20, d))); break;
+      case "alliance":
+        ok = b !== moi && !J.enGuerre(etat, a, b) && !J.sontAllies(etat, a, b) && rab > 25;
+        if (ok) J.appliquerEffets(etat, { alliances: [{ a, b }] });
+        break;
+      case "rupture":
+        ok = J.sontAllies(etat, a, b);
+        if (ok) { J.appliquerEffets(etat, { ruptures: [{ a, b }] }); J.changerRel(etat, a, b, -15); }
+        break;
+      case "sanctions":
+        ok = !J.sontAllies(etat, a, b) && rab < 10;
+        if (ok) { J.changerRel(etat, a, b, -10); J.appliquerEffets(etat, { effets: [{ nation: b, champ: "pib", delta: -etat.nations[b].pib * 0.01 }] }); }
+        break;
+      case "aide": {
+        const montant = Math.min(Math.abs(d) || 2, Math.max(na.tresor, 0) * 0.1);
+        ok = montant > 0.1 && !J.enGuerre(etat, a, b);
+        if (ok) { J.appliquerEffets(etat, { effets: [{ nation: a, champ: "tresor", delta: -montant }, { nation: b, champ: "tresor", delta: montant }] }); J.changerRel(etat, a, b, 8); }
+        break;
+      }
+      case "guerre":
+        ok = !J.enGuerre(etat, a, b) && !J.sontAllies(etat, a, b) && rab < -60 && J.puissance(na) > J.puissance(etat.nations[b]) * 0.8;
+        if (ok) { J.declarerGuerre(etat, a, b, String(x.texte || "").slice(0, 300)); poids = 3; }
+        break;
+      case "interieur": J.appliquerEffets(etat, { effets: [{ nation: a, champ: "stabilite", delta: Math.max(-8, Math.min(8, d)) }] }); break;
+    }
+    if (!ok) continue;
+    const titre = String(x.titre || `${na.nom} réagit`).slice(0, 90);
+    const texte = String(x.texte || "").slice(0, 300);
+    const concerne = [a, b].filter(Boolean);
+    if (type !== "guerre" && type !== "alliance") J.noter(etat, titre, texte, type === "relations" || type === "interieur" ? "info" : "diplo", concerne);
+    etat.resumes?.[0]?.monde.unshift({ id: a, nom: na.nom, texte: `réagit : ${titre}`, poids });
+    appliquees.push({ titre, texte, type: type === "guerre" ? "guerre" : "diplo" });
+  }
+  return appliquees;
 }

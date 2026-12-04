@@ -330,7 +330,8 @@ export function proposer(etat, type, cible) {
     }
     case "paix": {
       if (!enGuerre(etat, moi, cible)) return { ok: false, msg: "Vous n'êtes pas en guerre." };
-      ok = Math.random() < chancePaix(etat, moi, cible);
+      ok = (etat.offresPaix?.[cible] ?? -9) >= etat.tour - 1 || Math.random() < chancePaix(etat, moi, cible);
+      if (ok && etat.offresPaix) delete etat.offresPaix[cible];
       if (ok) { faireLaPaix(etat, moi, cible); msg = `${c.nom} signe la paix.`; }
       else msg = `${c.nom} refuse la paix et continue le combat.`;
       break;
@@ -535,6 +536,35 @@ function cerveau(etat, geo, n, evts) {
     if (Math.random() < chancePaix(etat, e, n.id) * 0.025) {
       faireLaPaix(etat, n.id, e);
       evts.push({ titre: `Paix : ${n.nom} et ${etat.nations[e].nom}`, texte: "La guerre s'achève par un traité.", type: "diplo" });
+    }
+  }
+  // Menace : un voisin hostile et plus fort pousse à s'armer.
+  if (!ens.length && Math.random() < 0.08) {
+    const menace = voisinsDe(etat, geo, n.id).map((v) => etat.nations[v])
+      .find((v) => v && rel(etat, n.id, v.id) < -40 && puissance(v) > puissance(n) * 1.2);
+    if (menace && n.tresor > 0) {
+      n.armee += Math.round(n.armee * 0.04 + 2); n.tresor -= n.armee * 0.003;
+      decision(etat, n.id, `s'arme face à la menace de ${menace.nom}`, 2);
+    }
+  }
+  // Pays instable : réformes pour éviter la révolte.
+  if (n.stabilite < 35 && n.tresor > n.pib * 0.01 && Math.random() < 0.25) {
+    n.tresor -= n.pib * 0.006; n.stabilite = borner(n.stabilite + 4, 0, 100);
+    if (n.pib > 100) decision(etat, n.id, "lance des réformes pour calmer le pays");
+  }
+  // Recherche quand le pays est en paix et a de l'argent.
+  if (!ens.length && n.tech < 85 && n.tresor > n.pib * 0.06 && Math.random() < 0.06) {
+    n.tresor -= n.pib * 0.01; n.tech = borner(n.tech + 1.5 * (1 - n.tech / 120), 0, 100);
+    if (n.pib > 250) decision(etat, n.id, "investit dans la recherche");
+  }
+  // En guerre contre le joueur et en train de perdre : il propose la paix.
+  if (etat.joueur && ens.includes(etat.joueur) && (etat.offresPaix?.[n.id] ?? -9) < etat.tour - 3 && Math.random() < 0.15) {
+    const perdu = etat.provinces.filter((p) => p.owner === n.id && p.occ?.par === etat.joueur).reduce((s, p) => s + p.occ.niveau, 0);
+    if (perdu >= 40 || puissance(n) < puissance(etat.nations[etat.joueur]) * 0.5) {
+      (etat.offresPaix ||= {})[n.id] = etat.tour;
+      decision(etat, n.id, "demande la paix", 3);
+      noter(etat, `${n.nom} demande la paix`, `Affaibli, ${n.nom} propose de cesser les combats. Ouvre sa fiche pour accepter : la paix sera signée à coup sûr ce tour-ci et au suivant.`, "diplo", [n.id, etat.joueur]);
+      evts.push({ titre: `${n.nom} demande la paix`, texte: "Ouvre sa fiche pour l'accepter.", type: "diplo" });
     }
   }
   // Gestion

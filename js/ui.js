@@ -437,6 +437,11 @@ async function finDuTourPatron() {
     const evts = J.avancer(etat, geo, mois, ordres);
     const d = $("#date");
     d.classList.remove("tourne"); void d.offsetWidth; d.classList.add("tourne");
+    if (IA.active()) {
+      b.innerHTML = `<span class="attente"></span>Le monde réagit…`;
+      try { evts.unshift(...await IA.reactionsMonde(etat, evts, actions, ordres)); }
+      catch (err) { avertirIA(err); }
+    }
     let { titre, recit } = P.chroniquePatron(etat, evts, actions, avant);
     let auteur = null;
     if (IA.active()) {
@@ -528,7 +533,7 @@ function fiche(id, pourChoisir) {
   if (guerre) {
     const terre = J.estFrontiere(etat, geo, p.i, moi);
     html += `<button data-attaquer="${p.i}" class="guerre" ${desactive}><span>Attaquer ${echapper(p.nom)}</span><small>${terre ? "par la frontière" : "débarquement (plus risqué)"}</small></button>
-      <button data-proposer="paix" ${desactive}><span>Proposer la paix</span><small>chance ≈ ${Math.round(J.chancePaix(etat, moi, id) * 100)} %</small></button>`;
+      ${(etat.offresPaix?.[id] ?? -9) >= etat.tour - 1 ? `<button data-proposer="paix" class="principal"><span>Accepter sa demande de paix</span><small>signée à coup sûr</small></button>` : `<button data-proposer="paix" ${desactive}><span>Proposer la paix</span><small>chance ≈ ${Math.round(J.chancePaix(etat, moi, id) * 100)} %</small></button>`}`;
   } else {
     html += allie
       ? `<button data-proposer="rompre" ${desactive}><span>Rompre l'alliance</span><small>relations −25</small></button>`
@@ -735,6 +740,11 @@ async function finDuTour() {
     const evts = J.avancer(etat, geo, mois, ordres);
     const d = $("#date");
     d.classList.remove("tourne"); void d.offsetWidth; d.classList.add("tourne");
+    if (IA.active()) {
+      b.innerHTML = `<span class="attente"></span>Le monde réagit…`;
+      try { evts.unshift(...await IA.reactionsMonde(etat, evts, actions, ordres)); }
+      catch (err) { avertirIA(err); }
+    }
     let { titre, recit } = Conteur.chronique(etat, evts, actions, messagesOrdres, avant);
     let auteur = null;
     if (IA.active() && etat.nations[etat.joueur]?.vivante) {
