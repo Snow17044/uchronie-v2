@@ -37,8 +37,8 @@ async function demarrer() {
   $("#b-continuer").hidden = !sauvegardes().auto;
   $("#b-continuer").onclick = () => charger(sauvegardes().auto);
   $("#b-charger").onclick = fenetreSauvegardes;
-  $("#b-ia").onclick = fenetreIA;
-  etiquetteIA();
+  $("#b-nouvelle").onclick = montrerMondes;
+  if (location.hash === "#nouvelle") { history.replaceState(null, "", location.pathname); montrerMondes(); }
   brancherJeu();
 }
 
@@ -414,6 +414,12 @@ function brancherJeu() {
   $("#b-tour").onclick = finDuTour;
   $("#b-sauver").onclick = () => fenetreSauvegardes(true);
   $("#b-menu").onclick = () => { sauver("auto"); location.reload(); };
+  $("#b-nouvelle-jeu").onclick = () => {
+    if (!confirm("Commencer une nouvelle partie ? Ta partie actuelle est gardée dans les sauvegardes (« Partie précédente »).")) return;
+    if (etat?.joueur) sauver("Partie précédente");
+    location.hash = "nouvelle";
+    location.reload();
+  };
   $("#fichier").onchange = importer;
   $("#contenu-onglet").addEventListener("click", (e) => {
     const t = e.target.closest("[data-agir],[data-proposer],[data-attaquer],[data-choisir],[data-voir],[data-province],[data-question],[data-ia],[data-org-creer],[data-org-dev],[data-org-fin],#b-autre-pays");
@@ -628,8 +634,13 @@ async function importer(e) {
 }
 
 // ---------- intelligence artificielle ----------
-function etiquetteIA() {
-  $("#b-ia").textContent = IA.active() ? "IA : activée" : "Activer l'IA";
+function etiquetteIA() {}
+
+// Fait défiler l'accueil jusqu'à la liste des mondes.
+function montrerMondes() {
+  const t = $("#titre-mondes");
+  t.scrollIntoView({ behavior: "smooth", block: "start" });
+  t.focus({ preventScroll: true });
 }
 
 let dernierAvertissement = 0;

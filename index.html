@@ -25,11 +25,11 @@
       <div id="accueil-contenu" hidden>
         <div class="reprendre">
           <button id="b-continuer" class="principal" hidden>Continuer ma partie</button>
+          <button id="b-nouvelle" class="secondaire">Nouvelle partie</button>
           <button id="b-charger" class="secondaire">Charger une sauvegarde</button>
-          <button id="b-ia" class="secondaire">Activer l'IA</button>
           <button id="b-installer" class="secondaire" hidden>Installer le jeu sur ce PC</button>
         </div>
-        <h2>Choisis ton monde</h2>
+        <h2 id="titre-mondes" tabindex="-1">Choisis ton monde</h2>
         <div id="scenarios" class="scenarios"></div>
         <p class="petit">Entièrement gratuit, sans compte et sans publicité. Tes parties restent dans ce navigateur.</p>
       </div>
@@ -49,6 +49,7 @@
     </div>
 
     <nav class="menu">
+      <button id="b-nouvelle-jeu" class="secondaire">Nouvelle partie</button>
       <button id="b-sauver" class="secondaire">Sauver</button>
       <button id="b-menu" class="secondaire">Menu</button>
     </nav>
