@@ -29,7 +29,10 @@ C'est un site statique, sans serveur ni base de données : il suffit de déposer
 - **Guerre** : l'occupation progresse province par province ; à la paix, les territoires occupés à 60 % ou plus sont cédés. Les alliés entrent en guerre, il y a des contre-attaques et des débarquements.
 - **Monde vivant** : les pays dirigés par l'ordinateur font la guerre et la paix, et le jeu génère des crises, des révoltes, des indépendances et des événements aléatoires.
 - **Sauvegardes** : sauvegarde automatique, emplacements nommés, et export/import en fichier `.json`.
-- **Vraies IA gratuites** (bouton « Activer l'IA ») : avec une clé Groq, Mistral, Gemini ou OpenRouter (offres gratuites), les pays répondent vraiment, tes ordres écrits sont compris et chaque tour est raconté par l'IA. Si une IA est à sa limite, le jeu passe à la suivante. Les clés restent dans le navigateur du joueur : elles ne sont jamais dans le code du site.
+- **Vraies IA gratuites** (bouton « IA ») : les pays répondent vraiment, tes ordres écrits sont compris et chaque tour est raconté par l'IA.
+  - **Syrius** : avec une clé « site » de Syrius (créée dans Syrius, limitée à `https://snow17044.github.io`), le jeu passe par l'API publique de Syrius, qui répond avec ses propres IA (Groq, OpenRouter…) : leurs clés restent cachées chez Vercel.
+  - **Clés perso** : Groq, Mistral, Gemini ou OpenRouter, utilisées si Syrius est à sa limite.
+  - Toutes ces clés sont collées dans le jeu et restent dans le navigateur du joueur : aucune n'est dans le code du site.
 - **Conteur intégré** : sans clé, ou si aucune IA ne répond, chaque tour est quand même raconté et les pays répondent, sans rien payer.
 - **Strictement gratuit** : aucun compte obligatoire, aucun service payant (les clés d'IA sont facultatives et viennent d'offres gratuites). Seules la carte, les polices et les bibliothèques sont chargées depuis des sites gratuits (jsDelivr, Google Fonts).
 

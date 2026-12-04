@@ -500,8 +500,14 @@ function avertirIA(err) {
 function fenetreIA() {
   const c = IA.cles();
   ouvrir(`<h2>Intelligence artificielle</h2>
-    <p>Avec une clé, les pays te répondent vraiment, tes ordres écrits sont compris et chaque tour est raconté par une IA. Ces offres sont gratuites. Si une IA est à sa limite du jour, le jeu passe à la suivante, puis au conteur intégré.</p>
+    <p>Avec l'IA, les pays te répondent vraiment, tes ordres écrits sont compris et chaque tour est raconté. Tout est gratuit. Si une IA est à sa limite du jour, le jeu passe à la suivante, puis au conteur intégré.</p>
     <form id="f-ia">
+      <div class="champ">
+        <label for="ia-syrius">Syrius <small class="petit">— utilise les IA de Syrius (Groq, OpenRouter…) sans montrer leurs clés. ${IA.syriusBranche() && !c.syrius ? "Déjà branché pour tout le monde." : "Colle ici une clé « site » créée dans Syrius."}</small></label>
+        <div class="chat-ligne"><input type="password" id="ia-syrius" name="syrius" value="${echapper(c.syrius || "")}" autocomplete="off" spellcheck="false" placeholder="${IA.syriusBranche() && !c.syrius ? "Rien à faire" : "sk_syr_…"}"><button type="button" data-tester="syrius">Tester</button></div>
+        <small class="petit" id="etat-syrius"></small>
+      </div>
+      <h3>Tes propres clés (facultatif)</h3>
       ${IA.FOURNISSEURS.map((f) => `<div class="champ">
         <label for="ia-${f.id}">${echapper(f.nom)} <small class="petit">— ${echapper(f.aide)} <a href="${f.lien}" target="_blank" rel="noopener">Obtenir une clé</a></small></label>
         <div class="chat-ligne"><input type="password" id="ia-${f.id}" name="${f.id}" value="${echapper(c[f.id] || "")}" autocomplete="off" spellcheck="false" placeholder="Colle ta clé ici"><button type="button" data-tester="${f.id}">Tester</button></div>
@@ -520,8 +526,9 @@ function fenetreIA() {
   $("#f-ia").onclick = async (e) => {
     const b = e.target.closest("[data-tester]");
     if (!b) return;
-    const id = b.dataset.tester, cle = $(`#ia-${id}`).value.trim(), etatCle = $(`#etat-${id}`);
-    if (!cle) { etatCle.textContent = "Colle d'abord une clé."; return; }
+    const id = b.dataset.tester, etatCle = $(`#etat-${id}`);
+    const cle = $(`#ia-${id}`).value.trim() || (id === "syrius" && IA.syriusBranche() ? undefined : "");
+    if (cle === "") { etatCle.textContent = "Colle d'abord une clé."; return; }
     etatCle.textContent = "Test en cours…";
     try { await IA.tester(id, cle); etatCle.textContent = "✓ La clé marche."; }
     catch (err) { etatCle.textContent = `✗ ${err.name === "AbortError" ? "Pas de réponse." : err.message}`; }

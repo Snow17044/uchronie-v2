@@ -1,8 +1,16 @@
-// Vraies IA gratuites (Groq, Mistral, Gemini, OpenRouter) avec TES clés, gardées dans ce navigateur seulement.
-// Si aucune clé ne marche, le jeu reprend tout seul le conteur intégré (conteur.js).
+// Vraies IA gratuites.
+// 1. Syrius d'abord : il répond avec SES IA (Groq, OpenRouter…) ; leurs clés restent cachées chez Vercel.
+//    Le jeu n'a qu'une clé « site » de Syrius, qui ne marche que depuis l'adresse du jeu, avec un quota par jour.
+// 2. Puis les clés perso éventuelles (Groq, Mistral, Gemini, OpenRouter), gardées dans ce navigateur seulement.
+// 3. Si rien ne répond, le jeu reprend tout seul le conteur intégré (conteur.js).
 import * as J from "./jeu.js";
 
 const CLE_STOCKAGE = "uchronie-v2-cles-ia";
+const SYRIUS_URL = "https://syriusprojet1.vercel.app/api/v1/chat";
+// Clé « site » de Syrius : visible exprès, elle est refusée partout sauf sur l'adresse du jeu.
+const SYRIUS_CLE_SITE = "";
+const cleSyrius = () => cles().syrius || SYRIUS_CLE_SITE;
+export const syriusBranche = () => !!cleSyrius();
 
 export const FOURNISSEURS = [
   { id: "groq", nom: "Groq", url: "https://api.groq.com/openai/v1", modeles: ["openai/gpt-oss-120b", "openai/gpt-oss-20b"],
@@ -21,10 +29,38 @@ export function cles() {
 }
 export function enregistrerCles(c) {
   const propre = {};
-  for (const f of FOURNISSEURS) if (typeof c[f.id] === "string" && c[f.id].trim()) propre[f.id] = c[f.id].trim();
+  for (const id of ["syrius", ...FOURNISSEURS.map((f) => f.id)]) if (typeof c[id] === "string" && c[id].trim()) propre[id] = c[id].trim();
   localStorage.setItem(CLE_STOCKAGE, JSON.stringify(propre));
 }
-export const active = () => FOURNISSEURS.some((f) => cles()[f.id]);
+export const active = () => syriusBranche() || FOURNISSEURS.some((f) => cles()[f.id]);
+
+// Syrius n'accepte que des messages « user » / « assistant » (4 000 caractères chacun) :
+// les consignes du jeu passent donc en tête du premier message.
+async function appelSyrius(messages, cle = cleSyrius()) {
+  const consignes = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
+  const reste = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role, content: m.content }));
+  if (consignes && reste.length) {
+    const premier = reste[0];
+    const place = 3950 - premier.content.length - 60;
+    premier.content = `CONSIGNES DU JEU (à suivre exactement) :\n${consignes.slice(0, Math.max(place, 1500))}\n\n---\n${premier.content}`.slice(0, 3990);
+  }
+  const stop = new AbortController();
+  const minuteur = setTimeout(() => stop.abort(), 45000);
+  try {
+    const rep = await fetch(SYRIUS_URL, {
+      method: "POST", signal: stop.signal,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${cle}` },
+      body: JSON.stringify({ messages: reste }),
+    });
+    const corps = await rep.json().catch(() => ({}));
+    if (rep.status === 401 || rep.status === 403) throw new Error(`Syrius : ${corps.error || "clé refusée"}`);
+    if (!rep.ok) throw new Error(`Syrius : ${corps.error || "erreur " + rep.status}`);
+    if (!corps.reply) throw new Error("Syrius : réponse vide");
+    return corps.reply;
+  } finally {
+    clearTimeout(minuteur);
+  }
+}
 
 let dernier = null; // nom de la dernière IA qui a répondu
 export const derniereIA = () => dernier;
@@ -70,6 +106,16 @@ function lireJSON(texte) {
 export async function demander(messages, { json = true, max = 700 } = {}) {
   const c = cles();
   const erreurs = [];
+  if (syriusBranche()) {
+    try {
+      const texte = await appelSyrius(messages);
+      const res = json ? lireJSON(texte) : texte;
+      dernier = "de Syrius";
+      return res;
+    } catch (e) {
+      erreurs.push(e.name === "AbortError" ? "Syrius : trop lent" : e.message);
+    }
+  }
   for (const f of FOURNISSEURS) {
     if (!c[f.id]) continue;
     for (const modele of f.modeles) {
@@ -89,6 +135,7 @@ export async function demander(messages, { json = true, max = 700 } = {}) {
 
 // Vérifie une clé avec une toute petite question.
 export async function tester(id, cle) {
+  if (id === "syrius") { await appelSyrius([{ role: "user", content: "Réponds seulement : ok" }], cle); return; }
   const f = FOURNISSEURS.find((x) => x.id === id);
   await appel(f, f.modeles[0], cle, [{ role: "user", content: "Réponds seulement : ok" }], { json: false, max: 20 });
 }
