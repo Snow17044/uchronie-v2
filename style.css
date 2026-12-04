@@ -246,3 +246,7 @@ button.lien { background: none; border: 0; padding: 0; color: var(--marine-2); t
 .type-org input:focus-visible + span { outline: 2px solid var(--sable); outline-offset: 2px; }
 .champ { display: flex; flex-direction: column; gap: .25rem; margin-bottom: .6rem; font-weight: 600; }
 @media (max-width: 560px) { .types-org { grid-template-columns: 1fr; } }
+
+/* Mode organisation */
+.choix-orga { border: 1px solid var(--sable); border-radius: 8px; padding: .7rem .8rem; margin-bottom: 1rem; }
+.choix-orga p { margin: 0 0 .55rem; }

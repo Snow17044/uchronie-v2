@@ -3,6 +3,7 @@
 // gardée dans ce navigateur seulement. Si Syrius ne répond pas, le jeu reprend le conteur intégré.
 import * as J from "./jeu.js";
 import * as O from "./organisations.js";
+import * as P from "./patron.js";
 
 const CLE_STOCKAGE = "uchronie-v2-cles-ia";
 const SYRIUS_URL = "https://syriusprojet1.vercel.app/api/v1/chat";
@@ -254,4 +255,38 @@ function fusionnerTours(fil) {
   while (out.length && out[0].role !== "user") out.shift();
   if (out.length && out[out.length - 1].role === "user") out.pop();
   return out;
+}
+
+// ---------- mode « Diriger une organisation » ----------
+export async function conseillerPatron(etat, message) {
+  const p = etat.patron, m = P.METIERS[p.type];
+  const systeme = `Tu es le bras droit de la personne qui dirige ${p.nom} (${m.nom.toLowerCase()} sans pays d'attache) dans Uchronie, un jeu de stratégie et d'histoire alternative. Tu la tutoies, tu es franc, malin et concret.
+Appuie-toi UNIQUEMENT sur le tableau ci-dessous : n'invente aucun chiffre. Recommande des choses faisables dans le jeu : ouvrir une ${m.filiale} dans un pays (onglet « Organisation » ou clic sur un pays), développer ou fermer une implantation${m.pouvoir ? `, tenter « ${m.pouvoir} » là où on est au niveau 3 ou plus` : ""}, écrire des ordres libres.
+Réponds en français, en 3 à 6 phrases ou au plus 4 points courts commençant par « • ». Pas de titres, pas de markdown en gras.
+TABLEAU DE LA SITUATION :
+${P.tableauPatron(etat)}`;
+  const fil = (etat.conseiller || []).slice(-9, -1);
+  const messages = [{ role: "system", content: systeme }];
+  for (const x of fil) messages.push({ role: x.de === "moi" ? "user" : "assistant", content: x.texte });
+  messages.push({ role: "user", content: message });
+  const texte = await demander(messages, { json: false });
+  if (!texte) throw new Error("réponse vide");
+  return String(texte).trim();
+}
+
+export async function chroniquePatron(etat, evts, actions, ordres, brouillon) {
+  const p = etat.patron, m = P.METIERS[p.type];
+  const systeme = `Tu es le chroniqueur d'Uchronie, un jeu d'histoire alternative. Écris en français le récit de ce qui vient de se passer pour ${p.nom}, ${m.nom.toLowerCase()} sans pays d'attache que dirige le joueur, comme un bon journaliste d'investigation : vivant, concret, avec des détails crédibles (villes, rivaux, presse, gouvernements, employés ou militants).
+Respecte strictement les faits donnés : n'invente aucune guerre, aucune implantation, aucun chiffre qui ne soit pas dans les faits. Tu peux inventer des anecdotes, des citations et des réactions.
+3 à 5 courts paragraphes séparés par une ligne vide. Pas de titres de section, pas de listes, pas de markdown.
+Réponds UNIQUEMENT en JSON : {"titre": "titre court et frappant", "recit": "le texte"}`;
+  const faits = `${P.tableauPatron(etat)}
+Ordres donnés : ${ordres || "aucun ordre écrit"}.
+Décisions appliquées : ${actions.length ? [...new Set(actions)].join(" ; ") : "aucune"}.
+Événements : ${evts.slice(0, 10).map((e) => `${e.titre} (${e.texte})`).join(" ; ") || "rien de notable"}.
+Résumé factuel du tour : ${brouillon}`;
+  const r = await demander([{ role: "system", content: systeme }, { role: "user", content: faits }]);
+  const titre = String(r.titre || "").trim(), recit = String(r.recit || "").trim();
+  if (!titre || recit.length < 80) throw new Error("récit trop court");
+  return { titre: titre.slice(0, 90), recit };
 }

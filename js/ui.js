@@ -5,6 +5,7 @@ import * as J from "./jeu.js";
 import * as Conteur from "./conteur.js";
 import * as IA from "./ia.js";
 import * as O from "./organisations.js";
+import * as P from "./patron.js";
 
 const $ = (s) => document.querySelector(s);
 const CLE_SAUVEGARDES = "uchronie-v2-sauvegardes";
@@ -47,7 +48,7 @@ function lancer(e) {
   $("#accueil").hidden = true;
   $("#hud").hidden = false;
   selection = null;
-  choixPays = !etat.joueur;
+  choixPays = !etat.joueur && !etat.patron;
   if (choixPays) {
     $("#bandeau").hidden = false;
     $("#bandeau").textContent = "Clique sur le pays que tu veux diriger";
@@ -55,7 +56,8 @@ function lancer(e) {
   } else {
     $("#bandeau").hidden = true;
     onglet = "nation";
-    carte.centrerSur(coeur(etat.joueur));
+    if (etat.joueur) carte.centrerSur(coeur(etat.joueur));
+    else mode = "relations";
   }
   rafraichir();
 }
@@ -115,6 +117,11 @@ function couleurs() {
     const n = etat.nations[p.owner];
     if (mode === "politique") return n.couleur;
     if (mode === "relations") {
+      if (etat.patron) {
+        if (etat.patron.controle.includes(p.owner)) return "#a04a42";
+        if (etat.patron.filiales.some((f) => f.pays === p.owner)) return "#c08a4a";
+        return "#3d4955";
+      }
       if (!moi) return n.couleur;
       if (p.owner === moi) return "#c08a4a";
       if (J.enGuerre(etat, moi, p.owner)) return "#7a2630";
@@ -127,6 +134,7 @@ function couleurs() {
 
 const LEGENDES = {
   politique: "",
+  implantations: [["#c08a4a", "Tes implantations"], ["#a04a42", "Pays que tu contrôles"], ["#3d4955", "Ailleurs"]].map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join(""),
   relations: [["#c08a4a", "Ton pays"], ["#4f73a3", "Alliés"], ["#5f9068", "Amis"], ["#566270", "Neutres"], ["#a04a42", "Hostiles"], ["#7a2630", "En guerre"]].map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join(""),
 };
 
@@ -134,7 +142,12 @@ const LEGENDES = {
 function rafraichir() {
   if (!etat) return;
   carte.dessiner(etat, couleurs(), selection);
-  $("#legende").innerHTML = LEGENDES[mode];
+  $("#legende").innerHTML = etat.patron && mode === "relations" ? LEGENDES.implantations : LEGENDES[mode];
+  $('#modes [data-mode="relations"]').textContent = etat.patron ? "Implantations" : "Relations";
+  $('#onglets [data-onglet="nation"]').textContent = etat.patron ? "Organisation" : "Pays";
+  $('#onglets [data-onglet="allies"]').hidden = !!etat.patron;
+  $("#ordres").placeholder = etat.patron ? "Ex. : ouvre une filiale au Brésil et développe-toi en Allemagne." : "Ex. : je lance un grand plan d'investissement et je propose une alliance au Brésil.";
+  if (etat.patron && onglet === "allies") onglet = "nation";
   document.querySelectorAll("#onglets button").forEach((b) => b.classList.toggle("actif", b.dataset.onglet === onglet));
   document.querySelectorAll("#modes button").forEach((b) => b.classList.toggle("actif", b.dataset.mode === mode));
   $("#date").textContent = J.dateTexte(etat);
@@ -148,13 +161,22 @@ function rafraichir() {
     const c = (nom, val, neg) => `<div class="${neg ? "neg" : ""}"><dt>${nom}</dt><dd>${val}</dd></div>`;
     $("#chiffres").innerHTML = c("Trésor", `${nombre(moi.tresor, 1)} Md$`, moi.tresor < 0) + c("PIB", `${nombre(moi.pib)} Md$`)
       + c("Soldats", `${nombre(moi.armee)} k`) + c("Stabilité", Math.round(moi.stabilite), moi.stabilite < 35) + c("Technologie", Math.round(moi.tech));
+  } else if (etat.patron) {
+    const pa = etat.patron;
+    $("#pastille").style.background = "#c08a4a";
+    $("#mon-nom").textContent = pa.nom;
+    const c = (nom, val, neg) => `<div class="${neg ? "neg" : ""}"><dt>${nom}</dt><dd>${val}</dd></div>`;
+    $("#chiffres").innerHTML = c("Argent", `${nombre(pa.argent, 1)} Md$`, pa.argent < 0) + c("Par mois", `${nombre(P.revenuMensuel(etat), 2)} Md$`)
+      + c("Pays", pa.filiales.length) + c("Contrôlés", pa.controle.length) + c("Réputation", Math.round(pa.reputation), pa.reputation < 30);
   } else {
     $("#mon-nom").textContent = "Choisis ton pays";
     $("#chiffres").innerHTML = "";
   }
   const c = $("#contenu-onglet");
   if (choixPays) c.innerHTML = selection == null ? aideChoix() : fiche(etat.provinces[selection].owner, true);
+  else if (onglet === "nation" && etat.patron) c.innerHTML = ongletPatron();
   else if (onglet === "nation") c.innerHTML = moi?.vivante ? ongletNation(moi) : finDePartie();
+  else if (onglet === "conseiller" && etat.patron) c.innerHTML = ongletConseiller();
   else if (onglet === "conseiller") c.innerHTML = moi?.vivante ? ongletConseiller() : finDePartie();
   else if (onglet === "allies") c.innerHTML = moi?.vivante ? ongletAllies() : finDePartie();
   else if (onglet === "fiche") c.innerHTML = selection == null ? `<p class="petit">Clique sur un pays de la carte pour voir sa fiche, discuter avec lui ou l'attaquer.</p>` : fiche(etat.provinces[selection].owner, false);
@@ -171,13 +193,13 @@ function ongletConseiller() {
   return `<div class="entete"><h2>Ton conseiller</h2></div>
     <p class="petit">${IA.active() ? "Il connaît toute la situation : pose-lui n'importe quelle question." : `Sans IA, il donne une analyse simple. <button class="lien" data-ia>Activer l'IA</button> pour discuter vraiment.`}</p>
     <div class="chat">
-      <div class="bulles">${fil.length ? fil.map(bulle).join("") : `<div class="bulle eux">${echapper(Conteur.conseilHorsLigne(etat, geo))}</div>`}</div>
+      <div class="bulles">${fil.length ? fil.map(bulle).join("") : `<div class="bulle eux">${echapper(etat.patron ? P.conseilPatronHorsLigne(etat) : Conteur.conseilHorsLigne(etat, geo))}</div>`}</div>
       <form class="chat-ligne" data-conseil><input type="text" name="m" placeholder="Que dois-je faire ce tour-ci ?" autocomplete="off"><button>Demander</button></form>
     </div>
     <div class="actions-rapides">
       <button data-question="Fais-moi un point de situation et donne-moi tes 3 priorités pour ce tour.">Point de situation</button>
       <button data-question="Qui sont nos menaces les plus dangereuses, et comment s'en protéger ?">Menaces</button>
-      <button data-question="Avec quels pays devrais-je m'allier, et pourquoi ?">Alliances</button>
+      ${etat.patron ? `<button data-question="Dans quels pays devrais-je m'implanter maintenant, et pourquoi ?">Où s'implanter</button>` : `<button data-question="Avec quels pays devrais-je m'allier, et pourquoi ?">Alliances</button>`}
     </div>`;
 }
 
@@ -189,12 +211,12 @@ async function demanderConseiller(msg) {
   attente();
   let texte = null;
   if (IA.active()) {
-    try { texte = await IA.conseiller(etat, geo, msg); }
+    try { texte = etat.patron ? await IA.conseillerPatron(etat, msg) : await IA.conseiller(etat, geo, msg); }
     catch (err) { avertirIA(err); }
   }
   if (!texte) {
     await new Promise((ok) => setTimeout(ok, 400));
-    texte = Conteur.conseilHorsLigne(etat, geo);
+    texte = etat.patron ? P.conseilPatronHorsLigne(etat) : Conteur.conseilHorsLigne(etat, geo);
   }
   fil.push({ de: "eux", texte });
   if (fil.length > 40) fil.splice(0, fil.length - 40);
@@ -256,7 +278,11 @@ function attente() {
 
 function aideChoix() {
   const gros = Object.values(etat.nations).filter((n) => n.vivante).sort((a, b) => b.pib - a.pib).slice(0, 12);
-  return `<h2>Quel pays diriges-tu ?</h2>
+  return `<div class="choix-orga">
+      <p><b>Pas envie d'un pays ?</b> Dirige une entreprise, une milice, un parti, un média… partout dans le monde.</p>
+      <button class="principal" data-patron style="width:100%">Diriger une organisation</button>
+    </div>
+    <h2>Quel pays diriges-tu ?</h2>
     <p class="petit">Clique n'importe quel pays sur la carte, même le plus petit. Un petit pays est plus difficile… et plus amusant.</p>
     <h3>Grandes puissances</h3>
     <ul class="liste">${gros.map((n) => ligneNation(n)).join("")}</ul>`;
@@ -301,6 +327,132 @@ function ongletNation(n) {
     ${al.length ? `<p class="petit">${al.map((x) => echapper(x.nom)).join(", ")}. Parle-leur dans l'onglet « Alliés ».</p>` : `<p class="petit">Aucun allié. Clique sur un pays pour lui proposer une alliance.</p>`}
     ${prov.length > 1 ? `<h3>Territoires (${prov.length})</h3>
     <ul class="liste">${prov.filter((p) => p.nom !== n.nom).map((p) => `<li data-province="${p.i}">${echapper(p.nom)}${p.origine && J.nomFr(p.origine) !== n.nom ? ` <span class="tag">conquis</span>` : ""}</li>`).join("")}</ul>` : ""}`;
+}
+
+// ---------- mode « Diriger une organisation » ----------
+function fenetrePatron() {
+  const cartes = Object.entries(P.METIERS).map(([k, m], i) => `<label class="type-org">
+      <input type="radio" name="type" value="${k}" ${i === 0 ? "checked" : ""}>
+      <span><b>${m.nom}</b><small>${m.aide}</small>${m.pouvoir ? `<em>Peut prendre le pouvoir : ${m.pouvoir.toLowerCase()}</em>` : ""}</span>
+    </label>`).join("");
+  ouvrir(`<h2>Diriger une organisation</h2>
+    <p class="petit">Tu ne diriges aucun pays : tu commences avec 25 Md$ et tu t'implantes où tu veux dans le monde.</p>
+    <form id="f-patron">
+      <div class="types-org">${cartes}</div>
+      <label class="champ">Nom (facultatif)
+        <input type="text" name="nom" maxlength="50" placeholder="Laisse vide pour un nom au hasard" autocomplete="off">
+      </label>
+      <div class="pied"><button type="button" data-fermer>Annuler</button><button class="principal">Commencer</button></div>
+    </form>`);
+  $("#f-patron").onsubmit = (e) => {
+    e.preventDefault();
+    P.creerPatron(etat, e.target.type.value, e.target.nom.value);
+    fermer();
+    choixPays = false;
+    $("#bandeau").hidden = true;
+    onglet = "nation";
+    mode = "relations";
+    sauver("auto");
+    rafraichir();
+  };
+}
+
+function ongletPatron() {
+  const pa = etat.patron, m = P.METIERS[pa.type];
+  const lignes = pa.filiales.slice().sort((a, b) => b.niveau - a.niveau).map((f) => {
+    const h = etat.nations[f.pays], c = P.coutDevelopper(etat, f);
+    const tient = pa.controle.includes(f.pays);
+    const pouvoir = m.pouvoir && !tient && f.niveau >= 3
+      ? `<button data-fil-pouvoir="${f.id}" class="guerre" title="${m.pouvoir} : ${Math.round(P.chancePouvoir(etat, f) * 100)} % de chances">${Math.round(P.chancePouvoir(etat, f) * 100)} %</button>` : "";
+    return `<li class="org"><div><b>${echapper(h?.nom ?? "?")}</b><small>${m.filiale} niveau ${f.niveau}, ${nombre(P.revenuFiliale(etat, f), 2)} Md$/mois${tient ? ", pays contrôlé" : ""}</small></div>
+      ${pouvoir}<button data-fil-dev="${f.id}" ${c > pa.argent ? "disabled" : ""} title="Développer : ${c} Md$">+ ${c} Md$</button>
+      <button data-fil-fin="${f.id}" class="discret" title="Quitter ce pays" aria-label="Quitter ${echapper(h?.nom ?? "")}">\u2715</button></li>`;
+  }).join("");
+  return `<div class="entete"><span class="pastille" style="background:#c08a4a"></span><h2>${echapper(pa.nom)}</h2></div>
+    <p class="sous">${m.nom}, sans pays d'attache</p>
+    <div class="stats">
+      ${stat("Argent", `${nombre(pa.argent, 1)} Md$`)}
+      ${stat("Revenu", `${nombre(P.revenuMensuel(etat), 2)} Md$/mois`)}
+      ${stat("Réputation", Math.round(pa.reputation), pa.reputation)}
+    </div>
+    <p class="petit">${m.aide}</p>
+    <h3>Implantations${pa.filiales.length ? ` (${pa.filiales.length})` : ""}</h3>
+    ${pa.filiales.length ? `<ul class="orgs">${lignes}</ul>` : `<p class="petit">Aucune pour l'instant. Ouvre ta première ${m.filiale} : clique sur un pays de la carte ou utilise le bouton ci-dessous.</p>`}
+    <button class="principal" data-fil-ouvrir="" style="width:100%">Ouvrir une ${m.filiale}</button>
+    ${m.pouvoir ? `<p class="petit">Au niveau 3 dans un pays, le bouton rouge tente « ${m.pouvoir} ». Un pays contrôlé te verse une part de ses richesses chaque mois.</p>` : ""}
+    ${pa.controle.length ? `<h3>Pays contrôlés</h3><ul class="liste">${pa.controle.map((id) => ligneNation(etat.nations[id])).join("")}</ul>` : ""}`;
+}
+
+function fenetreFiliale() {
+  const pa = etat.patron, m = P.METIERS[pa.type];
+  const libres = Object.values(etat.nations).filter((x) => x.vivante && !pa.filiales.some((f) => f.pays === x.id)).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+  ouvrir(`<h2>Ouvrir une ${m.filiale}</h2>
+    <form id="f-filiale">
+      <label class="champ">Dans quel pays ?
+        <select name="pays">${libres.map((x) => `<option value="${echapper(x.id)}">${echapper(x.nom)} (${P.coutFiliale(etat, x.id)} Md$)</option>`).join("")}</select>
+      </label>
+      <p class="petit">Tu as ${nombre(pa.argent, 1)} Md$. Les grands pays coûtent plus cher mais rapportent davantage.</p>
+      <div class="pied"><button type="button" data-fermer>Annuler</button><button class="principal">Ouvrir</button></div>
+    </form>`);
+  $("#f-filiale").onsubmit = (e) => {
+    e.preventDefault();
+    const r = P.ouvrirFiliale(etat, e.target.pays.value);
+    toast(r.msg, !r.ok);
+    if (r.ok) { fermer(); rafraichir(); }
+  };
+}
+
+function fichePatron(id) {
+  const pa = etat.patron, m = P.METIERS[pa.type];
+  const f = pa.filiales.find((x) => x.id && x.pays === id);
+  const tient = pa.controle.includes(id);
+  let html = tient ? `<p><span class="tag allie">contrôlé par ${echapper(pa.nom)}</span></p>` : "";
+  const ens = J.ennemis(etat, id).map((e) => etat.nations[e]?.nom);
+  if (ens.length) html += `<p class="petit">En guerre contre : ${ens.map(echapper).join(", ")}</p>`;
+  if (f) {
+    const c = P.coutDevelopper(etat, f);
+    html += `<h3>Ta ${m.filiale}</h3><p class="petit">Niveau ${f.niveau}, rapporte ${nombre(P.revenuFiliale(etat, f), 2)} Md$ par mois.</p>
+      <div class="actions"><button data-fil-dev="${f.id}" ${c > pa.argent ? "disabled" : ""}><span>Développer</span><small>${c} Md$</small></button>
+      ${m.pouvoir && !tient && f.niveau >= 3 ? `<button data-fil-pouvoir="${f.id}" class="guerre"><span>${m.pouvoir}</span><small>chance ≈ ${Math.round(P.chancePouvoir(etat, f) * 100)} %</small></button>` : ""}
+      <button data-fil-fin="${f.id}"><span>Quitter le pays</span><small>l'argent investi est perdu</small></button></div>`;
+  } else {
+    const c = P.coutFiliale(etat, id);
+    html += `<button class="principal" data-fil-ouvrir="${echapper(id)}" ${c > pa.argent ? "disabled" : ""} style="width:100%">Ouvrir une ${m.filiale} ici (${c} Md$)</button>`;
+  }
+  return html;
+}
+
+async function finDuTourPatron() {
+  occupe = true;
+  const b = $("#b-tour");
+  b.disabled = true;
+  b.innerHTML = `<span class="attente"></span>Le temps passe…`;
+  const ordres = $("#ordres").value.trim();
+  const mois = +$("#pas").value;
+  try {
+    const messagesOrdres = ordres ? P.ordresPatron(etat, ordres) : [];
+    const actions = [...etat.actionsDuTour];
+    const avant = { argent: etat.patron.argent };
+    const evts = J.avancer(etat, geo, mois);
+    const d = $("#date");
+    d.classList.remove("tourne"); void d.offsetWidth; d.classList.add("tourne");
+    let { titre, recit } = P.chroniquePatron(etat, evts, actions, avant);
+    let auteur = null;
+    if (IA.active()) {
+      b.innerHTML = `<span class="attente"></span>Le chroniqueur écrit…`;
+      try { ({ titre, recit } = await IA.chroniquePatron(etat, evts, actions, ordres, recit)); auteur = IA.derniereIA(); }
+      catch (err) { avertirIA(err); }
+    }
+    J.noter(etat, titre, recit, "recit", []);
+    if (ordres) $("#ordres").value = "";
+    sauver("auto");
+    fenetreRecit(titre, recit, evts, messagesOrdres, auteur);
+  } finally {
+    occupe = false;
+    b.disabled = false;
+    b.textContent = "Fin du tour";
+    rafraichir();
+  }
 }
 
 // ---------- organisations ----------
@@ -362,6 +514,7 @@ function fiche(id, pourChoisir) {
     ${regime.length ? `<p class="sous">${regime.join(" · ")}</p>` : ""}
     ${blocStats(n)}`;
   if (pourChoisir) return html + `<button class="principal" data-choisir="${echapper(id)}" style="width:100%">Diriger ${echapper(n.nom)}</button>`;
+  if (etat.patron) return html + fichePatron(id);
   if (id === moi) {
     if (p?.occ && J.enGuerre(etat, moi, p.occ.par)) html += `<button class="principal" data-attaquer="${p.i}" style="width:100%">Contre-attaquer en ${echapper(p.nom)}</button>`;
     return html + `<p class="petit">C'est ton pays. Gère-le dans l'onglet « Mon pays ».</p>`;
@@ -422,10 +575,21 @@ function brancherJeu() {
   };
   $("#fichier").onchange = importer;
   $("#contenu-onglet").addEventListener("click", (e) => {
-    const t = e.target.closest("[data-agir],[data-proposer],[data-attaquer],[data-choisir],[data-voir],[data-province],[data-question],[data-ia],[data-org-creer],[data-org-dev],[data-org-fin],#b-autre-pays");
+    const t = e.target.closest("[data-agir],[data-proposer],[data-attaquer],[data-choisir],[data-voir],[data-province],[data-question],[data-ia],[data-org-creer],[data-org-dev],[data-org-fin],[data-patron],[data-fil-ouvrir],[data-fil-dev],[data-fil-fin],[data-fil-pouvoir],#b-autre-pays");
     if (!t) return;
     if (t.dataset.ia != null) return fenetreIA();
     if (t.dataset.orgCreer != null) return fenetreOrganisation(t.dataset.orgCreer || etat.joueur);
+    if (t.dataset.patron != null) return fenetrePatron();
+    if (t.dataset.filOuvrir != null) {
+      if (!t.dataset.filOuvrir) return fenetreFiliale();
+      const r = P.ouvrirFiliale(etat, t.dataset.filOuvrir); toast(r.msg, !r.ok); rafraichir(); return;
+    }
+    if (t.dataset.filDev || t.dataset.filFin || t.dataset.filPouvoir) {
+      if (t.dataset.filFin && !confirm("Quitter ce pays ? L'argent investi est perdu.")) return;
+      if (t.dataset.filPouvoir && !confirm("Tenter de prendre le pouvoir ? En cas d'échec, tu peux perdre ton implantation.")) return;
+      const r = t.dataset.filDev ? P.developperFiliale(etat, t.dataset.filDev) : t.dataset.filFin ? P.fermerFiliale(etat, t.dataset.filFin) : P.prendrePouvoir(etat, t.dataset.filPouvoir);
+      toast(r.msg, !r.ok); rafraichir(); return;
+    }
     if (t.dataset.orgDev || t.dataset.orgFin) {
       if (t.dataset.orgFin && !confirm("Dissoudre cette organisation ? L'argent investi est perdu.")) return;
       const r = t.dataset.orgDev ? O.developper(etat, t.dataset.orgDev) : O.dissoudre(etat, t.dataset.orgFin);
@@ -518,7 +682,8 @@ function appliquerAccord(id, a) {
 
 // ---------- fin du tour ----------
 async function finDuTour() {
-  if (occupe || !etat.joueur) return;
+  if (occupe || (!etat.joueur && !etat.patron)) return;
+  if (etat.patron) return finDuTourPatron();
   occupe = true;
   const b = $("#b-tour");
   b.disabled = true;

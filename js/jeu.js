@@ -1,6 +1,7 @@
 // Règles du jeu : création de partie, économie, diplomatie, guerre, tours.
 import { PAYS, RATTACHEMENTS, NON_JOUABLES, OTAN, OTSC, RELATIONS_2025, SCENARIOS } from "./donnees.js";
 import { couleurNation } from "./carte.js";
+import { moisPatron } from "./patron.js";
 import { moisOrganisations, creerOrganisation, developper, dissoudre, trouverOrg, TYPES_ORG } from "./organisations.js";
 
 export const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
@@ -471,6 +472,7 @@ function unMois(etat, geo, evts) {
     if (etat.relations[k] === 0) delete etat.relations[k];
   }
   moisOrganisations(etat, evts);
+  moisPatron(etat, evts);
   if (Math.random() < 0.7) evenementAleatoire(etat, evts);
   recalculer(etat);
 }
